@@ -16,7 +16,7 @@ const E = ctx.__e;
 // keep in sync with PRESETS in web/patcher.html
 const BASE = {fastpath:false,imu:"stock",sflpHz:480,accBatch:null,i2cKhz:400,wtm:null,poll:"stock",usbHz:1000,freerunTicks:33,attr:false,prio:"auto",capA:8,capB:null,defl:"stock",calib:null,name:"Steam Controller"};
 const PRESETS = {
-  stock:{...BASE}, usb1k:{...BASE,poll:"usbtimer"},
+  stock:{...BASE}, usb1k:{...BASE,poll:"usbtimer",prio:8},
   maxrep:{...BASE,poll:"usbtimer",imu:"g960",sflpHz:480,prio:14},
   balanced:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:2,fastpath:true},
   fresh:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:1,fastpath:true},

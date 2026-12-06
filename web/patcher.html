@@ -95,7 +95,7 @@
     <h2>2 &middot; Presets &amp; profiles</h2>
     <div class="presets">
       <button class="btn" data-preset="stock">Stock (revert)</button>
-      <button class="btn" data-preset="usb1k">USB 1000 Hz only</button>
+      <button class="btn" data-preset="usb1k">USB 1000 Hz only <span class="s">~944 rep/s · Valve&rsquo;s priority 8</span></button>
       <button class="btn" data-preset="maxrep">Max reports · gyro 960 <span class="s">~917 rep/s · ~480 fresh gyro/s</span></button>
       <button class="btn" data-preset="balanced">Balanced · HA 1000 lean wtm 2 (recommended) <span class="s">~757 rep/s · ~532 fresh</span></button>
       <button class="btn" data-preset="fresh">Freshest gyro · HA 1000 lean wtm 1 <span class="s">~640 rep/s · every report fresh</span></button>
@@ -205,7 +205,7 @@
       <span class="hint">lower number = higher prio</span>
       <button type="button" class="info" data-help="h_prio">i</button>
     </div>
-    <div class="help" id="h_prio">Static thread priorities in this firmware: IMU / ESB / puck / haptics 9, state machine 10, keyboard / lizard / <code>ibex_loop</code> 8, <b>input 14</b>. At 8 the report thread outranks the IMU and radio threads, so any extra report work runs <i>before</i> them. Under v1 free-run that hung the controller on both cable and wireless. <b>Auto puts it at 14 whenever polling is patched</b> (the value that is known to fix the hangs): IMU, ESB and puck can always preempt it, and it shares time with the input thread. It still wakes every ~1 ms on USB, so report latency is unaffected in practice. <b>Tested: 10 makes the controller reboot every 1&ndash;2 s (watchdog), so values between 8 and 14 are not offered.</b></div>
+    <div class="help" id="h_prio">Static thread priorities in this firmware: IMU / ESB / puck / haptics 9, state machine 10, keyboard / lizard / <code>ibex_loop</code> 8, <b>input 14</b>. At 8 the report thread outranks the IMU and radio threads, so any extra report work runs <i>before</i> them. Under v1 free-run that hung the controller on both cable and wireless. <b>Auto puts it at 14 whenever polling is patched</b> (the value that is known to fix the hangs): IMU, ESB and puck can always preempt it, and it shares time with the input thread. It still wakes every ~1 ms on USB, so report latency is unaffected in practice. <b>Tested: 10 makes the controller reboot every 1&ndash;2 s (watchdog), so values between 8 and 14 are not offered.</b><br><br><b>Timer mode alone (the USB 1000 Hz only preset) is faster at 8:</b> on Valve 6AE90BC5 over a direct USB port, with Steam closed and the IMU running at its stock 250 samples/s, it measured 944 reports/s at 8 and 831 at 14. At 14 the IMU thread (9) preempts the report pass and pushes it past a USB poll: 83&nbsp;% of the 2&nbsp;ms gaps fell on, or one report before, a new IMU sample (39&nbsp;% chance of a gap after a new sample, 20&nbsp;% baseline). At 8 the gaps no longer follow the IMU (5.2&nbsp;% against 6.0&nbsp;%). That preset therefore keeps Valve&rsquo;s 8; the gyro presets and free-run keep 14. Measurements: <a href="https://github.com/zofrea1/steam-controller-high-hz/blob/main/docs/firmware.md">steam-controller-high-hz</a>.</div>
 
     <h3>Sticks &amp; touch</h3>
     <div class="field">
@@ -285,7 +285,7 @@
       <button type="button" class="info" data-help="h_puck">i</button>
     </div>
     <div class="help" id="h_puck"><b>How the Puck paces the link.</b> Each connected slot runs a loop that waits on its event object for up to <b>99 ticks (&asymp;3 ms)</b> and then polls the controller once; the poll itself (radio + handing the report to USB) takes about 1 ms, which gives the stock ~240 reports/s. This patch shortens that wait at all its call sites and sets the slot HID endpoints from 2 ms to 1 ms (the 2 ms interval alone caps the link at 500 Hz). Sites are found by code structure (the timed waits on the same event-wait function that the loop also calls with K_FOREVER, and the 4-endpoint HID slot interfaces), not by fixed addresses, so other Puck versions work as long as that structure is unchanged; if it isn&rsquo;t found the patcher refuses instead of guessing.<br><br>
-    <b>Measured</b> (controller on sc26re 1k v5+, which builds ~1000 reports/s and always hands the Puck the newest): stock 240 &middot; 1 ms 516 &middot; 0.5 ms 680 &middot; max 828 reports/s, link stable, haptics OK. <b>The stock controller firmware gains little</b>: it only produces ~250 distinct reports/s over the Puck. With several controllers on one Puck the slots share the radio.<br><br>
+    <b>Measured</b> (controller on sc26re 1k v5+, which builds ~1000 reports/s and always hands the Puck the newest): stock 240 &middot; 1 ms 516 &middot; 0.5 ms 680 &middot; max 828 reports/s, link stable, haptics OK. <b>Valve&rsquo;s controller firmware gains as much</b>: every Puck poll wakes its report thread with a 2&nbsp;ms deadline, so it builds one report per poll. Over a Max Puck it measured 831 reports/s with Steam closed, one missing report in 10&nbsp;s, and new stick values in every report (Valve 6AE90BC5 with only the USB timer patch, which the radio path does not use; <a href="https://github.com/zofrea1/steam-controller-high-hz/blob/main/docs/firmware.md">details</a>). With several controllers on one Puck the slots share the radio.<br><br>
     <b>Flashing the Puck</b> (sc26re <code>flash.py</code>, needs <code>pip install hidapi pyserial</code>): <code>python flash.py list</code> &rarr; <code>python flash.py enter-bl --serial &lt;puck&gt;</code> &rarr; <code>python flash.py bl-flash --firmware &lt;file&gt; --serial &lt;puck&gt;</code>. Keep the stock file to flash back. Steam keeps the patched Puck because the firmware&rsquo;s build stamp is unchanged.</div>
     <h3>Remapper support</h3>
     <label class="chkrow"><input type="checkbox" id="pkbd" checked><span>Full keyboard <span class="tag rec">needed for keyboard binds</span></span><button type="button" class="info" data-help="h_pkbd">i</button></label>
@@ -954,7 +954,7 @@ function writeOpts(o){
 const BASE={fastpath:false,imu:"stock",sflpHz:480,accBatch:null,i2cKhz:400,wtm:null,poll:"stock",usbHz:1000,freerunTicks:33,attr:false,prio:"auto",capA:8,capB:null,defl:"stock",calib:null,name:"Steam Controller"};
 const PRESETS={
   stock:{...BASE},
-  usb1k:{...BASE,poll:"usbtimer"},
+  usb1k:{...BASE,poll:"usbtimer",prio:8},
   maxrep:{...BASE,poll:"usbtimer",imu:"g960",sflpHz:480,prio:14},
   balanced:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:2,fastpath:true},
   fresh:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:1,fastpath:true},
