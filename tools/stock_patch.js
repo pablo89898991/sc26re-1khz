@@ -6,7 +6,8 @@
 const fs = require("fs"), path = require("path"), vm = require("vm");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "web", "patcher.html"), "utf8");
-const m = html.match(/<script>([\s\S]*?)<\/script>/);
+// the engine block, not simply the first one (the page starts with a service-worker snippet since 9ca1fc8)
+const m = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(x => x[1].includes("function locate(") && x[1].includes("function puckPatch("));
 if (!m) { console.error("patch engine script block not found"); process.exit(2); }
 const ctx = { module: { exports: {} }, console };
 vm.createContext(ctx);
