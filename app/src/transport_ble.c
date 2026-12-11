@@ -143,6 +143,7 @@ static uint8_t xbox_out[BLE_XBOX_OUT_SIZE];
 static bool xbox_dirty = true;
 static bool xbox_ready;
 static int64_t xbox_ready_checked_ms;
+static uint32_t xbox_interval_us = XBOX_INTERVAL_UNITS * 1250U;
 static atomic_t xbox_in_flight;
 static atomic_t xbox_tx_gen;
 static uint32_t xbox_last_sent_us;
@@ -2008,10 +2009,16 @@ static void xbox_send(void)
 	{
 		/* the subscription is stored with the bond and holds from the connection on; the
 		 * report goes only once the link is encrypted again (test 16: 15 refusals) */
+		struct bt_conn_info info;
+
 		xbox_ready_checked_ms = now_ms;
 		xbox_ready = bt_conn_get_security(conn) >= BT_SECURITY_L2 &&
 		             bt_gatt_is_subscribed(conn, &hog_service.attrs[VALVE_PRIMARY_INPUT_ATTR],
 		                                   BT_GATT_CCC_NOTIFY);
+		if(bt_conn_get_info(conn, &info) == 0)
+		{
+			xbox_interval_us = info.le.interval_us;
+		}
 	}
 	if(!xbox_ready)
 	{
@@ -2028,6 +2035,14 @@ static void xbox_send(void)
 		BLE_NOTE(BLEEV_XUNSTUCK, xbox_identity(), (int)MIN(xbox_unstuck, 32767U));
 	}
 	if(atomic_get(&xbox_in_flight) != 0 || !xbox_dirty)
+	{
+		goto out;
+	}
+	/* one report per connection event: the link takes several per event, and with the sticks
+	 * moving that was ~400 Xbox reports a second next to the Steam pad's ~380, which choked the
+	 * PC's Bluetooth until Windows dropped the Steam link (test 25: lag after a minute of play;
+	 * test 22, paced, played without lag) */
+	if(now - xbox_last_sent_us < MAX(xbox_interval_us, 2500U) - 1000U)
 	{
 		goto out;
 	}
