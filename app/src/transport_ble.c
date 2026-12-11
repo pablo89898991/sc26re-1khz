@@ -518,7 +518,7 @@ static struct
 	uint32_t ms;
 	uint8_t type, id;
 	int16_t code;
-} bleev[16], bleev_first[24];
+} bleev[48], bleev_first[16];
 static uint16_t bleev_n;
 static uint8_t bleev_first_n;
 
@@ -538,7 +538,7 @@ void transport_ble_note(uint8_t type, uint8_t id, int code)
 	irq_unlock(key);
 }
 
-/* blocks 0..3: the last 16 events, oldest first; 4..9: the first 24 since power-on.
+/* blocks 0..11: the last 48 events, oldest first; 12..15: the first 16 since power-on.
  * [0] events so far (max 255); per event le32 uptime ms, type, identity, le16 code */
 void transport_ble_events(uint8_t n, uint8_t out[33])
 {
@@ -552,18 +552,18 @@ void transport_ble_events(uint8_t n, uint8_t out[33])
 		uint8_t *o = &out[1 + 8 * k];
 		const void *e = NULL;
 
-		if(n < 4U)
+		if(n < 12U)
 		{
 			uint8_t idx = (uint8_t)(4U * n + k);
 
-			if(total >= 16U || idx < total)
+			if(total >= 48U || idx < total)
 			{
-				e = &bleev[((total >= 16U ? total : 0U) + idx) % 16U];
+				e = &bleev[((total >= 48U ? total : 0U) + idx) % 48U];
 			}
 		}
-		else if(n < 10U)
+		else if(n < 16U)
 		{
-			uint8_t f = (uint8_t)(4U * (n - 4U) + k);
+			uint8_t f = (uint8_t)(4U * (n - 12U) + k);
 
 			if(f < bleev_first_n)
 			{
@@ -634,7 +634,13 @@ static struct ble_connection_snapshot ble_connection_snapshot_take(void)
 		snapshot.conn = bt_conn_ref(active_conn);
 		if(atomic_cas(&ble_subs_stale, 1, 0) || k_uptime_get() - ble_subs_at_ms >= 20)
 		{
-			ble_subscriptions = ble_conn_subscriptions(active_conn);
+			uint32_t subs = ble_conn_subscriptions(active_conn);
+
+			if(subs != ble_subscriptions)
+			{
+				BLE_NOTE(19, conn_id(active_conn), (int)subs); /* the Steam link's subscriptions */
+			}
+			ble_subscriptions = subs;
 			ble_subs_at_ms = k_uptime_get();
 		}
 		snapshot.subscriptions = ble_subscriptions;
@@ -688,7 +694,7 @@ static ssize_t read_static(struct bt_conn *conn, const struct bt_gatt_attr *attr
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data, size);
 }
 
-static ssize_t read_report(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+static ssize_t read_report_impl(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
                            uint16_t len, uint16_t offset)
 {
 	struct valve_report *report = attr->user_data;
@@ -744,7 +750,7 @@ static void handle_output_report(const struct valve_report *report)
 	}
 }
 
-static ssize_t write_report(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf,
+static ssize_t write_report_impl(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf,
                             uint16_t len, uint16_t offset, uint8_t flags)
 {
 	struct valve_report *report = attr->user_data;
@@ -812,6 +818,34 @@ static ssize_t write_report(struct bt_conn *conn, const struct bt_gatt_attr *att
 	memcpy(report->data, buf, len);
 	handle_output_report(report);
 	return len;
+}
+
+/* diagnostic: every error answer to the PC, with the attribute and the link (test 26) */
+#define BLEEV_GATT_ERR 17 /* code: handle | att error << 12 (low 4 bits of the error kept) */
+static ssize_t read_report(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+                           uint16_t len, uint16_t offset)
+{
+	ssize_t r = read_report_impl(conn, attr, buf, len, offset);
+
+	if(r < 0)
+	{
+		BLE_NOTE(BLEEV_GATT_ERR, conn_id(conn),
+		         (int)(bt_gatt_attr_get_handle(attr) | ((-r) & 0x0F) << 12));
+	}
+	return r;
+}
+
+static ssize_t write_report(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                            const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	ssize_t r = write_report_impl(conn, attr, buf, len, offset, flags);
+
+	if(r < 0)
+	{
+		BLE_NOTE(BLEEV_GATT_ERR, conn_id(conn),
+		         (int)(bt_gatt_attr_get_handle(attr) | ((-r) & 0x0F) << 12));
+	}
+	return r;
 }
 
 static ssize_t write_byte(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf,
@@ -1330,6 +1364,7 @@ static void ble_pairing_complete_cb(struct bt_conn *conn, bool bonded)
 
 static void ble_pairing_failed_cb(struct bt_conn *conn, enum bt_security_err reason)
 {
+	BLE_NOTE(18, conn_id(conn), reason); /* pairing failed */
 	struct bt_conn_info info;
 
 	bledbg_failed++;
