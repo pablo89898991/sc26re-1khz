@@ -143,7 +143,7 @@ static uint8_t xbox_out[BLE_XBOX_OUT_SIZE];
 static bool xbox_dirty = true;
 static bool xbox_ready;
 static int64_t xbox_ready_checked_ms;
-static uint32_t xbox_interval_us = XBOX_INTERVAL_UNITS * 1250U;
+static uint32_t xbox_interval_us = 10000U;
 static atomic_t xbox_in_flight;
 static atomic_t xbox_tx_gen;
 static uint32_t xbox_last_sent_us;
