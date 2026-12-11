@@ -11,6 +11,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/sys/byteorder.h>
 #if CONFIG_POWEROFF
 #include <zephyr/sys/poweroff.h>
 #endif
@@ -40,7 +41,7 @@
 #define POWER_OFF_RELEASE_POLL_MS 20
 #define POWER_OFF_RELEASE_DEBOUNCE_MS 100
 #define POWER_OFF_EXTERNAL_POLL_MS 100
-#define POWER_OFF_THREAD_STACK_SIZE 1024
+#define POWER_OFF_THREAD_STACK_SIZE 768 /* 1024: 600 B never used (v51.20 stacks) */
 #define POWER_OFF_THREAD_PRIORITY K_PRIO_COOP(9)
 #define NRF_GPIO_PORT_COUNT 2
 #define NRF_GPIO_PINS_PER_PORT 32
@@ -76,6 +77,56 @@ static __noinit struct
 	char thread[12];
 } crash_record;
 static struct power_crash_info last_crash;
+/* every sys_reboot() leaves who asked and when (v51.20: "restarts" that were radio switches,
+ * flashes or power-offs could not be told apart from a crash); sc26re/reboot */
+#define REBOOT_MAGIC 0x5C26B007U
+static __noinit struct
+{
+	uint32_t magic;
+	uint32_t uptime_ms;
+	uint32_t lr;
+	int32_t type;
+	char thread[8];
+} reboot_record;
+static struct
+{
+	bool valid;
+	uint32_t uptime_ms, lr;
+	int32_t type;
+	char thread[8];
+} last_reboot;
+
+void __real_sys_reboot(int type);
+void __wrap_sys_reboot(int type)
+{
+	const char *name = k_thread_name_get(k_current_get());
+
+	reboot_record.uptime_ms = k_uptime_get_32();
+	reboot_record.lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
+	reboot_record.type = type;
+	memset(reboot_record.thread, 0, sizeof(reboot_record.thread));
+	if(name != NULL)
+	{
+		strncpy(reboot_record.thread, name, sizeof(reboot_record.thread));
+	}
+	reboot_record.magic = REBOOT_MAGIC;
+	__real_sys_reboot(type);
+}
+
+/* [0] valid, [4] uptime ms, [8] caller (LR), [12] type, [16..23] thread name */
+void power_last_reboot(uint8_t out[24])
+{
+	memset(out, 0, 24);
+	if(!last_reboot.valid)
+	{
+		return;
+	}
+	out[0] = 1U;
+	sys_put_le32(last_reboot.uptime_ms, &out[4]);
+	sys_put_le32(last_reboot.lr, &out[8]);
+	sys_put_le32((uint32_t)last_reboot.type, &out[12]);
+	memcpy(&out[16], last_reboot.thread, 8);
+}
 static uint32_t power_off_release_mask;
 static bool power_off_quiet_request;
 K_SEM_DEFINE(power_off_sem, 0, 1);
@@ -208,6 +259,15 @@ void power_capture_boot_state(void)
 		last_crash.thread[sizeof(last_crash.thread) - 1U] = '\0';
 	}
 	crash_record.magic = 0U;
+	if(reboot_record.magic == REBOOT_MAGIC)
+	{
+		last_reboot.valid = true;
+		last_reboot.uptime_ms = reboot_record.uptime_ms;
+		last_reboot.lr = reboot_record.lr;
+		last_reboot.type = reboot_record.type;
+		memcpy(last_reboot.thread, reboot_record.thread, sizeof(last_reboot.thread));
+	}
+	reboot_record.magic = 0U;
 	boot_state_captured = true;
 	LOG_INF("boot reset reason=0x%08x gpio_latch=p0:0x%08x p1:0x%08x", boot_reset_reason,
 	        boot_gpio_latches[0], boot_gpio_latches[1]);

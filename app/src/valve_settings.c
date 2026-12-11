@@ -673,6 +673,13 @@ bool valve_settings_read(const char *path, uint8_t *buf, size_t capacity, size_t
 		*len = 20;
 		return true;
 	}
+	if(strcmp(path, "sc26re/reboot") == 0 && capacity >= 24)
+	{
+		/* the last sys_reboot() before this start: valid, uptime ms, caller, type, thread */
+		power_last_reboot(buf);
+		*len = 24;
+		return true;
+	}
 	if(strcmp(path, "sc26re/boot") == 0 && capacity >= 28)
 	{
 		/* why the controller last started: RESETREAS, uptime, crash record */
@@ -769,14 +776,14 @@ bool valve_settings_read(const char *path, uint8_t *buf, size_t capacity, size_t
 		*len = 12;
 		return true;
 	}
-	if(strcmp(path, "sc26re/blelink2") == 0 && capacity >= 32)
+	if(strcmp(path, "sc26re/blelink2") == 0 && capacity >= 36)
 	{
 		/* Bluetooth sending: interval us of the last link (le32), its LL tx length (le16),
 		 * tx PHY, reports allowed in flight, most taken in one event, in flight now; reports
 		 * sent out, held back to spread them, held back with the queue full, mouse and
-		 * keyboard reports sent, held back (le32) */
+		 * keyboard reports sent, held back, no ATT buffer free (le32) */
 		transport_ble_link2_debug(buf);
-		*len = 32;
+		*len = 36;
 		return true;
 	}
 	if(strcmp(path, "sc26re/blelink") == 0 && capacity >= 32)

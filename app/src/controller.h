@@ -166,7 +166,7 @@ bool transport_ble_pairing_window_open(void);
 /* Bluetooth pairing diagnostics (sc26re/bledbg) */
 void transport_ble_debug(uint8_t out[32]);
 void transport_ble_link_debug(uint8_t out[32]);
-void transport_ble_link2_debug(uint8_t out[32]);
+void transport_ble_link2_debug(uint8_t out[36]);
 /* Bluetooth held the last input report back (pacing): send the state again */
 bool transport_ble_input_held(void);
 

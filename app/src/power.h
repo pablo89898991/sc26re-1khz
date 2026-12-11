@@ -21,6 +21,7 @@ struct power_crash_info
 };
 /* the fatal error that caused this boot, or NULL */
 const struct power_crash_info *power_last_crash(void);
+void power_last_reboot(uint8_t out[24]);
 void power_boot_gpio_latches(uint32_t latches[2]);
 /* diagnosis: Steam held at the very first moment of this start */
 bool power_boot_steam_raw(void);

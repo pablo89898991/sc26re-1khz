@@ -143,6 +143,12 @@ static atomic_t ble_tx_in_flight;
  * unsigned, holds every report back for good: the pad froze after reconnecting */
 static atomic_t ble_tx_gen;
 static uint32_t blelink2_unstuck;
+static uint32_t blelink2_nobuf; /* no ATT buffer free: the report waited for the next pass */
+/* Zephyr patch 0013: notifications from this thread take no ATT buffer wait. The report loop
+ * blocked (K_FOREVER) when the buffers were all queued for the radio, up to seconds with Windows
+ * busy elsewhere, and the bootloader watchdog or the stall detector fired (v51.20 test 2, BT
+ * fwtest drops in v51.19) */
+extern k_tid_t bt_att_nowait_thread;
 static struct k_spinlock ble_tx_lock; /* the burst state: completions come from the BT thread */
 static bool ble_input_held; /* the last report was held back: the loop sends it again */
 static uint8_t ble_tx_depth = 2U;
@@ -285,6 +291,12 @@ static int ble_notify_input(struct bt_conn *conn, const struct bt_gatt_attr *att
 	if(err)
 	{
 		(void)atomic_dec(&ble_tx_in_flight);
+		if(err == -ENOMEM)
+		{
+			blelink2_nobuf++;
+			ble_input_held = true;
+			return -EAGAIN;
+		}
 		return err;
 	}
 	ble_tx_last_sent_us = now;
@@ -1743,8 +1755,11 @@ static void fill_state_report(struct valve_report *state, const struct controlle
 
 int transport_ble_send(const struct controller_report *report)
 {
-	struct ble_connection_snapshot snapshot = ble_connection_snapshot_take();
+	struct ble_connection_snapshot snapshot;
 	int err;
+
+	bt_att_nowait_thread = k_current_get();
+	snapshot = ble_connection_snapshot_take();
 
 	if(snapshot.conn == NULL)
 	{
@@ -1957,9 +1972,9 @@ static void bledbg_count_bond(const struct bt_bond_info *info, void *user_data)
 	(*(uint8_t *)user_data)++;
 }
 
-void transport_ble_link2_debug(uint8_t out[32])
+void transport_ble_link2_debug(uint8_t out[36])
 {
-	memset(out, 0, 32);
+	memset(out, 0, 36);
 	sys_put_le32(blelink2_last_interval_us, &out[0]);
 	sys_put_le16(blelink2_last_tx_len, &out[4]);
 	out[6] = blelink2_last_phy;
@@ -1973,6 +1988,7 @@ void transport_ble_link2_debug(uint8_t out[32])
 	sys_put_le32(blelink2_full, &out[20]);
 	sys_put_le32(blelink2_lizard_sent, &out[24]);
 	sys_put_le32(blelink2_lizard_held, &out[28]);
+	sys_put_le32(blelink2_nobuf, &out[32]);
 }
 
 void transport_ble_link_debug(uint8_t out[32])

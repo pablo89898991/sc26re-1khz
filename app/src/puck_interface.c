@@ -37,7 +37,7 @@ LOG_MODULE_REGISTER(puck_interface);
 #define PUCK_RX_BUFFER_BYTES 256
 #define PUCK_FRAME_IDLE_TIMEOUT_MS 1000
 #define PUCK_IDLE_TIMEOUTS_BEFORE_INACTIVE 2
-#define PUCK_THREAD_STACK_SIZE 2048
+#define PUCK_THREAD_STACK_SIZE 1280 /* 2048: ~1500 B never used (v51.20 stacks) */
 /* Starts at 9 as before: at power-on the first Puck frames must be read while main() still
  * initialises, or the start on the Puck misses the contact and powers on fully instead of the
  * charge-only mode (v51.4 test 13-17). After the first seconds it drops below the report, radio

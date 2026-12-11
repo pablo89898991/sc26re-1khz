@@ -1,0 +1,47 @@
+From 93b72e341eed78f82cf106d87b7a10c9d8494ceb Mon Sep 17 00:00:00 2001
+From: sc26re <sc26re@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:41:27 +0100
+Subject: [PATCH] bluetooth: host: att: a thread that never waits for an ATT
+ buffer
+
+---
+ subsys/bluetooth/host/att.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/subsys/bluetooth/host/att.c b/subsys/bluetooth/host/att.c
+index 58ec4472e7f..f5f2dfba37a 100644
+--- a/subsys/bluetooth/host/att.c
++++ b/subsys/bluetooth/host/att.c
+@@ -187,6 +187,7 @@ static struct bt_att_req cancel;
+  *  The intended use of this value is to detect the above situation.
+  */
+ static k_tid_t att_handle_rsp_thread;
++extern k_tid_t bt_att_nowait_thread;
+ 
+ static struct bt_att_tx_meta_data tx_meta_data_storage[CONFIG_BT_ATT_TX_COUNT];
+ 
+@@ -805,6 +806,10 @@ static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t
+ 		} else if (current_thread == att_handle_rsp_thread) {
+ 			/* Blocking would cause deadlock. */
+ 			timeout = K_NO_WAIT;
++		} else if (bt_att_nowait_thread != NULL &&
++			   current_thread == bt_att_nowait_thread) {
++			/* sc26re: the report loop never waits for an ATT buffer */
++			timeout = K_NO_WAIT;
+ 		} else {
+ 			timeout = K_FOREVER;
+ 		}
+@@ -3971,6 +3976,10 @@ static void att_chan_mtu_updated(struct bt_att_chan *updated_chan)
+ 	}
+ }
+ 
++/* sc26re: a thread whose notifications and writes take no ATT buffer wait (-ENOMEM instead):
++ * the controller's report loop, which must never block on the link */
++k_tid_t bt_att_nowait_thread;
++
+ struct bt_att_req *bt_att_req_alloc(k_timeout_t timeout)
+ {
+ 	struct bt_att_req *req = NULL;
+-- 
+2.43.0
+

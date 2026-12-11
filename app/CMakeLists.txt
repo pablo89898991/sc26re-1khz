@@ -117,3 +117,6 @@ if(CONFIG_BOARD_STEAM_CONTROLLER_IBEX)
 		VERBATIM
 	)
 endif()
+
+# every sys_reboot() leaves who asked for it (power.c, sc26re/reboot; v51.20)
+zephyr_ld_options(-Wl,--wrap=sys_reboot)

@@ -443,5 +443,9 @@ zephyr_udc0: &usbd {
 
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
+		/* the console is quiet (no logging, no shell): 1 KB each way was RAM for nothing,
+		 * needed by the second Bluetooth link (v51.20) */
+		rx-fifo-size = <64>;
+		tx-fifo-size = <256>;
 	};
 };
