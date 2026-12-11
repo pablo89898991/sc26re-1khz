@@ -358,6 +358,22 @@ static bool gyro_chord_poll(const struct controller_report *r)
 		start = true;
 		drift_only = false; /* the meter's button always runs the full routine */
 	}
+	/* Steam + X + RB / LB at power-on (the Xbox pad's pairing) is still held when the loop
+	 * starts: the calibration chord counts only once Steam + X was let go after it (v51.20
+	 * test 24: X + RB started the gyro calibration) */
+	static bool boot_chord_released;
+
+	if(!boot_chord_released)
+	{
+		if(!chord_held)
+		{
+			boot_chord_released = true;
+		}
+		else
+		{
+			chord_held = false;
+		}
+	}
 	switch(state)
 	{
 		case GYRO_CHORD_IDLE:
