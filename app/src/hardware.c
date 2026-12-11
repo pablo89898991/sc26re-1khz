@@ -355,7 +355,7 @@ void hardware_signal_input_changed(void)
 	k_sem_give(&input_changed);
 }
 
-bool hardware_take_ble_request(uint8_t *slot, bool *pair)
+bool hardware_take_ble_request(uint8_t *slot, bool *pair, bool *xbox)
 {
 	uint8_t v = (uint8_t)nrf_power_gpregret_get(NRF_POWER, 1);
 
@@ -366,5 +366,6 @@ bool hardware_take_ble_request(uint8_t *slot, bool *pair)
 	}
 	*slot = v & 1U;
 	*pair = (v & 2U) != 0U;
+	*xbox = (v & 4U) != 0U;
 	return true;
 }

@@ -69,9 +69,22 @@ static bool report_has_activity(const struct controller_report *report)
 #define BLE_PAIR_HOLD_MS 2500
 static bool ble_chord_handled; /* this boot: the chord already chimed, skip the power-on chime */
 
-static int ble_chord_slot(uint32_t buttons)
+/*
+ * X instead of B (X + RB / X + LB, v51.20): the same slot, and held to the second chime it
+ * pairs the slot's Xbox pad (a second Bluetooth device next to the Steam pad, as over USB and
+ * the Puck); green LED instead of blue. Y would have met Steam + Y (power off).
+ */
+static int ble_chord_slot(uint32_t buttons, bool *xbox)
 {
-	if((buttons & BIT(CONTROLLER_BUTTON_B)) == 0U)
+	if((buttons & BIT(CONTROLLER_BUTTON_B)) != 0U)
+	{
+		*xbox = false;
+	}
+	else if((buttons & BIT(CONTROLLER_BUTTON_X)) != 0U)
+	{
+		*xbox = true;
+	}
+	else
 	{
 		return -1;
 	}
@@ -88,15 +101,22 @@ static int ble_chord_slot(uint32_t buttons)
 
 static void boot_led(uint8_t r, uint8_t g, uint8_t b);
 
-static bool ble_chord_hold(int slot)
+static bool ble_chord_hold(int slot, bool xbox)
 {
-	const uint32_t chord = BIT(CONTROLLER_BUTTON_B) |
+	const uint32_t chord = BIT(xbox ? CONTROLLER_BUTTON_X : CONTROLLER_BUTTON_B) |
 	                       BIT(slot == 0 ? CONTROLLER_BUTTON_RIGHT_SHOULDER
 	                                     : CONTROLLER_BUTTON_LEFT_SHOULDER);
 	int64_t start = k_uptime_get();
 
 	LOG_INF("Bluetooth chord: %s slot; keep holding to pair", slot == 0 ? "right" : "left");
-	boot_led(0, 0, 255);
+	if(xbox)
+	{
+		boot_led(0, 255, 0);
+	}
+	else
+	{
+		boot_led(0, 0, 255);
+	}
 	(void)haptics_play_system_sound(HAPTICS_SOUND_POWER_ON);
 	while(k_uptime_get() - start < BLE_PAIR_HOLD_MS)
 	{
@@ -128,12 +148,16 @@ static enum radio_personality boot_chord_personality(void)
 	k_sleep(K_MSEC(BOOT_CHORD_SETTLE_MS));
 	buttons = hardware_read_buttons();
 
-	slot = ble_chord_slot(buttons);
+	bool xbox_chord = false;
+
+	slot = ble_chord_slot(buttons, &xbox_chord);
 	if(slot >= 0)
 	{
-		bool pair = ble_chord_hold(slot);
+		bool pair = ble_chord_hold(slot, xbox_chord);
 
-		nrf_power_gpregret_set(NRF_POWER, 1, HARDWARE_BLE_REQUEST(slot, pair));
+		/* X held: the Steam pad connects as always, its slot's Xbox pad pairs */
+		nrf_power_gpregret_set(NRF_POWER, 1,
+		                       HARDWARE_BLE_REQUEST(slot, pair && !xbox_chord, pair && xbox_chord));
 		ble_chord_handled = true;
 		return RADIO_PERSONALITY_BLE;
 	}
@@ -565,6 +589,10 @@ static void link_led_poll(bool wireless)
 	uint32_t t;
 	uint8_t level = 100U;
 
+	static bool xbox_led;
+	static struct rgbw_color xbox_led_saved;
+	bool xbox_pairing = false;
+
 	if(wireless && !charge_mode_dock_led_active())
 	{
 		bool ble = radio_personality_get() == RADIO_PERSONALITY_BLE;
@@ -574,6 +602,24 @@ static void link_led_poll(bool wireless)
 		{
 			state = ble && transport_ble_pairing_window_open() ? 2U : 1U;
 		}
+		else if(ble && transport_ble_xbox_pairing())
+		{
+			/* the Xbox pad's pairing window (X + RB / X + LB, or the remapper's button):
+			 * green double flash, as the USB Xbox output's green (v51.20) */
+			state = 2U;
+			xbox_pairing = true;
+		}
+	}
+	if(xbox_pairing && !xbox_led)
+	{
+		xbox_led = true;
+		xbox_led_saved = rgbw_led_get();
+		rgbw_led_set((struct rgbw_color){ 0, 255, 0, 0 });
+	}
+	else if(!xbox_pairing && xbox_led)
+	{
+		xbox_led = false;
+		rgbw_led_set(xbox_led_saved);
 	}
 	if(state != last_state)
 	{

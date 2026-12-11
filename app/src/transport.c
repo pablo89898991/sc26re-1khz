@@ -118,6 +118,45 @@ __weak void transport_ble_link2_debug(uint8_t out[36])
 {
 	memset(out, 0, 36);
 }
+__weak int transport_ble_xbox_pair(void)
+{
+	return -ENOTSUP;
+}
+__weak bool transport_ble_xbox_pairing(void)
+{
+	return false;
+}
+__weak bool transport_ble_xbox_connected(void)
+{
+	return false;
+}
+__weak bool transport_ble_xbox_ready(void)
+{
+	return false;
+}
+__weak void transport_ble_set_xinput(const uint8_t rep[20])
+{
+	ARG_UNUSED(rep);
+}
+__weak void transport_ble_xbox_diag(uint8_t out[6])
+{
+	memset(out, 0, 6);
+}
+__weak void transport_ble_xbox_link(uint8_t out[24])
+{
+	memset(out, 0, 24);
+}
+__weak void transport_ble_note(uint8_t type, uint8_t id, int code)
+{
+	ARG_UNUSED(type);
+	ARG_UNUSED(id);
+	ARG_UNUSED(code);
+}
+__weak void transport_ble_events(uint8_t n, uint8_t out[33])
+{
+	ARG_UNUSED(n);
+	memset(out, 0, 33);
+}
 __weak bool transport_ble_input_held(void)
 {
 	return false;

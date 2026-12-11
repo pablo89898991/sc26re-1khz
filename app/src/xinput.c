@@ -202,6 +202,7 @@ static bool xi_puck_rumbling;
 static uint16_t xi_puck_status_n;      /* diagnostics: status messages received */
 static bool xi_puck_path(void);
 static bool xi_puck_fresh(void);
+static bool xi_bt_path(void);
 
 static int xi_submit_out(struct usbd_class_data *const c_data)
 {
@@ -392,6 +393,15 @@ void xinput_diag(uint8_t out[8])
 {
 	bool puck = xi_puck_path();
 
+	if(xi_bt_path())
+	{
+		/* over Bluetooth (the Xbox pad's own link): [0] 128 ready | 8 live, [1] pad_out,
+		 * reports sent, failed, rumble writes (le16) */
+		out[0] = (uint8_t)((transport_ble_xbox_ready() ? 128U : 0U) | (xinput_live() ? 8U : 0U));
+		out[1] = (uint8_t)sc26re_cfg_get(SC26RE_CFG_PAD_OUT);
+		transport_ble_xbox_diag(&out[2]);
+		return;
+	}
 	out[0] = (uint8_t)((xi_active ? 1U : 0U) | (atomic_get(&xi_enabled) ? 2U : 0U) | (xi_cdata ? 4U : 0U) |
 	                   (xinput_live() ? 8U : 0U) | (xi_setup_err ? 16U : 0U) | (puck ? 32U : 0U) |
 	                   (puck && xi_puck_fresh() ? 64U : 0U));
@@ -426,6 +436,12 @@ static bool xi_puck_path(void)
 	return !xinput_enabled() && sc26re_cfg_get(SC26RE_CFG_PAD_OUT) != 0 && transport_esb_connected();
 }
 
+static bool xi_bt_path(void)
+{
+	/* the Xbox output over Bluetooth: no USB Xbox interface, the Xbox pad's link up, pad_out on */
+	return !xinput_enabled() && sc26re_cfg_get(SC26RE_CFG_PAD_OUT) != 0 && transport_ble_xbox_connected();
+}
+
 static bool xi_puck_fresh(void)
 {
 	int64_t at = xi_puck_status_at;
@@ -438,6 +454,10 @@ bool xinput_live(void)
 	if(xinput_enabled())
 	{
 		return !(atomic_get(&xi_in_busy) && k_uptime_get() - xi_busy_since > 250);
+	}
+	if(xi_bt_path())
+	{
+		return transport_ble_xbox_ready();
 	}
 	return xi_puck_path() && xi_puck_fresh() && (xi_puck_flags & 1U) != 0U;
 }
@@ -502,14 +522,20 @@ void xinput_send(const struct controller_report *r, uint32_t extra)
 	struct net_buf *buf;
 	k_spinlock_key_t key;
 	bool puck = false;
+	bool bt = false;
 
 	if(!xinput_enabled() || xi_cdata == NULL)
 	{
 		xi_puck_stale_check();
-		puck = xi_puck_path();
-		if(!puck)
+		bt = xi_bt_path();
+		puck = !bt && xi_puck_path();
+		if(!puck && !bt)
 		{
 			return;
+		}
+		if(bt)
+		{
+			goto build;
 		}
 		/* no patched Puck answering: the report is only the probe the radio sends once a
 		 * second, made 4 times a second (the radio drops it when not set for 500 ms) */
@@ -527,6 +553,7 @@ void xinput_send(const struct controller_report *r, uint32_t extra)
 			}
 		}
 	}
+build:;
 	/* Xbox only: the whole pad; Steam + Xbox: only the Xbox actions */
 	bool mirror = sc26re_cfg_get(SC26RE_CFG_PAD_OUT) == 1;
 	uint32_t btn = (mirror ? r->buttons : 0U) | extra;
@@ -566,6 +593,12 @@ void xinput_send(const struct controller_report *r, uint32_t extra)
 		sys_put_le16((uint16_t)clamp16((mirror ? r->stick_left_y : 0) + xs[0][1]), &rep[8]);
 		sys_put_le16((uint16_t)clamp16((mirror ? r->stick_right_x : 0) + xs[1][0]), &rep[10]);
 		sys_put_le16((uint16_t)clamp16((mirror ? r->stick_right_y : 0) + xs[1][1]), &rep[12]);
+	}
+	if(bt)
+	{
+		/* to the Xbox pad's Bluetooth link: it goes when it changed (one in flight) */
+		transport_ble_set_xinput(rep);
+		return;
 	}
 	if(puck)
 	{

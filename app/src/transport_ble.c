@@ -25,6 +25,7 @@
 #include "valve_identity.h"
 #include "sc26re_cfg.h"
 #include "boot_guard.h"
+#include "ble_xbox.h"
 
 #if defined(CONFIG_BT_BAS)
 #include <zephyr/bluetooth/services/bas.h>
@@ -52,8 +53,11 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_BT_SMP_APP_PAIRING_ACCEPT),
              "BLE pairing must be controlled by the application");
 BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_SMP_ALLOW_UNAUTH_OVERWRITE),
              "unauthenticated BLE peers must not overwrite existing bonds");
-BUILD_ASSERT(CONFIG_BT_MAX_CONN == 1,
-             "the BLE transport owns one active connection and subscription set");
+/* the Steam pad's link and the Xbox pad's link (v51.20) */
+BUILD_ASSERT(CONFIG_BT_MAX_CONN == 2, "one Steam pad link and one Xbox pad link");
+/* identities 1 / 2: the Steam pad of the right / left slot; 3 / 4: their Xbox pads */
+#define XBOX_ID_BASE 3U
+BUILD_ASSERT(CONFIG_BT_ID_MAX >= 5, "identities 3 and 4 are the slots' Xbox pads");
 
 enum
 {
@@ -120,8 +124,41 @@ static uint8_t ble_identity;
 static uint8_t ble_slot;          /* 0 right, 1 left */
 static bool ble_slot_from_chord;
 static bool ble_slot_cleared;
+static bool xbox_pair_at_start;
 static int64_t ble_pairing_deadline_ms;
 static struct bt_conn *active_conn;
+/*
+ * The Xbox pad (v51.20): the slot's own identity (3 right, 4 left) bonded with the same PC as
+ * the slot's Steam pad (Zephyr patch 0014), a second link next to the Steam one. It
+ * advertises only while the slot's Steam pad is connected (one advertiser at a time), to its
+ * bond only, or to anyone in its pairing window (X + RB / X + LB, the remapper's button).
+ */
+#define XBOX_PAIRING_MS 60000
+static struct bt_conn *xbox_conn;
+static bool xbox_adv_on;
+static atomic_t xbox_pairing;
+static int64_t xbox_pairing_deadline_ms;
+static uint8_t xbox_in[BLE_XBOX_IN_SIZE] = { 0x00, 0x80, 0xFF, 0x7F, 0x00, 0x80, 0xFF, 0x7F };
+static uint8_t xbox_out[BLE_XBOX_OUT_SIZE];
+static bool xbox_dirty = true;
+static bool xbox_ready;
+static int64_t xbox_ready_checked_ms;
+static atomic_t xbox_in_flight;
+static atomic_t xbox_tx_gen;
+static uint32_t xbox_last_sent_us;
+static uint16_t xbox_sent_n, xbox_fail_n, xbox_rumble_n;
+static uint32_t xbox_unstuck;
+static int xbox_notify_err;
+static uint8_t xbox_rumble_last[2];
+static bool xbox_rumbling;
+/* the Xbox link's interval in 1.25 ms: 10 ms. Both links at 7.5 ms met in every interval and
+ * the Steam pad got one report per event, 133/s; with the Xbox link at 10 ms ~380/s (v51.20
+ * test 21) */
+#define XBOX_INTERVAL_UNITS 8U
+/* the Steam pad's subscriptions are its own link's (with two links the CCC callback only says
+ * when any link changes, test 11): read per link, every 20 ms or after a change */
+static atomic_t ble_subs_stale;
+static int64_t ble_subs_at_ms;
 static uint32_t ble_subscriptions;
 static bool ble_disconnect_pending;
 static atomic_t ble_pairing_allowed;
@@ -396,6 +433,17 @@ static K_MUTEX_DEFINE(ble_state_mutex);
 static K_MUTEX_DEFINE(ble_lifecycle_mutex);
 static void ble_pairing_expiry_handler(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(ble_pairing_expiry_work, ble_pairing_expiry_handler);
+/* the Xbox pad (below) */
+static bool xbox_on_connected(struct bt_conn *conn);
+static bool xbox_on_disconnected(struct bt_conn *conn);
+static void xbox_adv_stop_locked(void);
+static void link_check_soon(void);
+static void xbox_eval_fn(struct k_work *work);
+static K_WORK_DEFINE(xbox_eval_work, xbox_eval_fn);
+static void xbox_fast_param_fn(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(xbox_fast_param_work, xbox_fast_param_fn);
+static void xbox_send(void);
+static struct k_work_delayable xbox_pairing_expiry_work;
 
 VALVE_REPORT(input_40, 0x40, HIDS_INPUT, 5);
 VALVE_REPORT(input_41, 0x41, HIDS_INPUT, 8);
@@ -417,6 +465,159 @@ VALVE_REPORT(feature_01, 0x01, HIDS_FEATURE, VALVE_FEATURE_REPORT_SIZE);
 
 static uint8_t valve_ble_hid_report_map[VALVE_HID_REPORT_MAP_SIZE];
 
+static bool conn_is_xbox(struct bt_conn *conn)
+{
+	struct bt_conn_info info;
+
+	return conn != NULL && bt_conn_get_info(conn, &info) == 0 && info.id >= XBOX_ID_BASE;
+}
+
+static uint8_t conn_id(struct bt_conn *conn)
+{
+	struct bt_conn_info info;
+
+	return (conn != NULL && bt_conn_get_info(conn, &info) == 0) ? info.id : 0xFFU;
+}
+
+/* Zephyr patch 0014: a slot's Steam pad and Xbox pad bond the same PC */
+bool bt_id_peer_shared(uint8_t id_a, uint8_t id_b)
+{
+	return (id_a == 1U && id_b == 3U) || (id_a == 3U && id_b == 1U) ||
+	       (id_a == 2U && id_b == 4U) || (id_a == 4U && id_b == 2U);
+}
+
+/* the GAP device name the Xbox pad's link reads */
+const char *bt_gap_conn_name(struct bt_conn *conn)
+{
+	return conn_is_xbox(conn) ? "Xbox Wireless Controller" : NULL;
+}
+
+/* the diagnostic event log (sc26re/bleev/<n>, diagnostic builds) */
+enum
+{
+	BLEEV_CONN = 1,      /* code: HCI error (0 = up) */
+	BLEEV_DISC = 2,      /* code: reason */
+	BLEEV_PARAM = 3,     /* code: interval (1.25 ms), bit 15 latency */
+	BLEEV_PHY = 4,       /* code: tx PHY */
+	BLEEV_DLE = 5,       /* code: tx length */
+	BLEEV_SEC = 6,       /* code: level | err << 8 */
+	BLEEV_DLE_REQ = 7,   /* code: return value */
+	BLEEV_PHY_REQ = 8,
+	BLEEV_PARAM_REQ = 9,
+	BLEEV_XADV = 10,     /* code: bt_le_adv_start(), bit 14 pairing */
+	BLEEV_XADV_STOP = 11,
+	BLEEV_XPAIR = 12,    /* code: bt_unpair() of the Xbox identity */
+	BLEEV_SAVE = 13,     /* code: settings save error */
+	BLEEV_FAL = 14,      /* code: filter list error */
+	BLEEV_SAVE_SLOW = 15,/* code: ms */
+	BLEEV_XUNSTUCK = 16, /* code: count */
+};
+#ifdef CONFIG_SC26RE_DIAG
+static struct
+{
+	uint32_t ms;
+	uint8_t type, id;
+	int16_t code;
+} bleev[16], bleev_first[24];
+static uint16_t bleev_n;
+static uint8_t bleev_first_n;
+
+void transport_ble_note(uint8_t type, uint8_t id, int code)
+{
+	unsigned int key = irq_lock();
+	uint8_t i = (uint8_t)(bleev_n++ % ARRAY_SIZE(bleev));
+
+	bleev[i].ms = k_uptime_get_32();
+	bleev[i].type = type;
+	bleev[i].id = id;
+	bleev[i].code = (int16_t)CLAMP(code, INT16_MIN, INT16_MAX);
+	if(bleev_first_n < ARRAY_SIZE(bleev_first))
+	{
+		bleev_first[bleev_first_n++] = bleev[i];
+	}
+	irq_unlock(key);
+}
+
+/* blocks 0..3: the last 16 events, oldest first; 4..9: the first 24 since power-on.
+ * [0] events so far (max 255); per event le32 uptime ms, type, identity, le16 code */
+void transport_ble_events(uint8_t n, uint8_t out[33])
+{
+	unsigned int key = irq_lock();
+	uint16_t total = bleev_n;
+
+	memset(out, 0, 33);
+	out[0] = (uint8_t)MIN(total, 255U);
+	for(uint8_t k = 0; k < 4U; k++)
+	{
+		uint8_t *o = &out[1 + 8 * k];
+		const void *e = NULL;
+
+		if(n < 4U)
+		{
+			uint8_t idx = (uint8_t)(4U * n + k);
+
+			if(total >= 16U || idx < total)
+			{
+				e = &bleev[((total >= 16U ? total : 0U) + idx) % 16U];
+			}
+		}
+		else if(n < 10U)
+		{
+			uint8_t f = (uint8_t)(4U * (n - 4U) + k);
+
+			if(f < bleev_first_n)
+			{
+				e = &bleev_first[f];
+			}
+		}
+		if(e != NULL)
+		{
+			const struct
+			{
+				uint32_t ms;
+				uint8_t type, id;
+				int16_t code;
+			} *v = e;
+
+			sys_put_le32(v->ms, &o[0]);
+			o[4] = v->type;
+			o[5] = v->id;
+			sys_put_le16((uint16_t)v->code, &o[6]);
+		}
+	}
+	irq_unlock(key);
+}
+#define BLE_NOTE(t, id, code) transport_ble_note((t), (id), (code))
+#else
+#define BLE_NOTE(t, id, code) ((void)(code))
+#endif
+
+extern const struct bt_gatt_service_static hog_service;
+
+/* the Steam pad link's subscriptions (input reports 0x40 0x41 0x42 0x43 0x45) */
+static uint32_t ble_conn_subscriptions(struct bt_conn *conn)
+{
+	static const struct
+	{
+		uint8_t attr;
+		uint32_t bit;
+	} subs[] = {
+		{ VALVE_MOUSE_INPUT_ATTR, BIT(0) },   { VALVE_KEYBOARD_INPUT_ATTR, BIT(1) },
+		{ VALVE_PRIMARY_INPUT_ATTR, BIT(2) }, { VALVE_BATTERY_INPUT_ATTR, BIT(3) },
+		{ VALVE_BLE_STATE_INPUT_ATTR, BIT(4) },
+	};
+	uint32_t v = 0U;
+
+	for(size_t i = 0; i < ARRAY_SIZE(subs); i++)
+	{
+		if(bt_gatt_is_subscribed(conn, &hog_service.attrs[subs[i].attr], BT_GATT_CCC_NOTIFY))
+		{
+			v |= subs[i].bit;
+		}
+	}
+	return v;
+}
+
 struct ble_connection_snapshot
 {
 	struct bt_conn *conn;
@@ -431,6 +632,11 @@ static struct ble_connection_snapshot ble_connection_snapshot_take(void)
 	if(ble_started && !ble_advertising_suspended && !ble_disconnect_pending && active_conn != NULL)
 	{
 		snapshot.conn = bt_conn_ref(active_conn);
+		if(atomic_cas(&ble_subs_stale, 1, 0) || k_uptime_get() - ble_subs_at_ms >= 20)
+		{
+			ble_subscriptions = ble_conn_subscriptions(active_conn);
+			ble_subs_at_ms = k_uptime_get();
+		}
 		snapshot.subscriptions = ble_subscriptions;
 	}
 	k_mutex_unlock(&ble_state_mutex);
@@ -466,6 +672,12 @@ static ssize_t read_static(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	if(attr->user_data == valve_ble_hid_report_map)
 	{
+		if(conn_is_xbox(conn))
+		{
+			/* the Xbox pad's link: the Xbox Wireless Controller's report map */
+			return bt_gatt_attr_read(conn, attr, buf, len, offset, ble_xbox_report_map,
+			                         ble_xbox_report_map_size);
+		}
 		size = sizeof(valve_ble_hid_report_map);
 	}
 	else if(attr->user_data == &hids_info)
@@ -481,6 +693,24 @@ static ssize_t read_report(struct bt_conn *conn, const struct bt_gatt_attr *attr
 {
 	struct valve_report *report = attr->user_data;
 
+	if(conn_is_xbox(conn))
+	{
+		/* the Xbox pad: report 0x42's characteristic carries its input report 1, 0x80's its
+		 * output report 3; the others are not in its report map */
+		if(report == &input_42)
+		{
+			return bt_gatt_attr_read(conn, attr, buf, len, offset, xbox_in, sizeof(xbox_in));
+		}
+		if(report == &output_80)
+		{
+			return bt_gatt_attr_read(conn, attr, buf, len, offset, xbox_out, sizeof(xbox_out));
+		}
+		if(report == &feature_01)
+		{
+			return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
+		}
+		return bt_gatt_attr_read(conn, attr, buf, len, offset, report->data, 0);
+	}
 	if(report == &feature_01 && !ble_peer_is_authorized(conn))
 	{
 		return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
@@ -492,6 +722,15 @@ static ssize_t read_report(struct bt_conn *conn, const struct bt_gatt_attr *attr
 static ssize_t read_report_ref(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
                                uint16_t len, uint16_t offset)
 {
+	const struct valve_report *report = attr->user_data;
+
+	if(conn_is_xbox(conn) && (report == &input_42 || report == &output_80))
+	{
+		const uint8_t ref[2] = { report == &input_42 ? BLE_XBOX_IN_ID : BLE_XBOX_OUT_ID,
+		                         report->type };
+
+		return bt_gatt_attr_read(conn, attr, buf, len, offset, ref, sizeof(ref));
+	}
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data, 2);
 }
 
@@ -511,6 +750,33 @@ static ssize_t write_report(struct bt_conn *conn, const struct bt_gatt_attr *att
 	struct valve_report *report = attr->user_data;
 	bool feature = report->type == HIDS_FEATURE;
 
+	if(conn_is_xbox(conn))
+	{
+		uint8_t big, small;
+
+		/* the Xbox pad's link: only its rumble (output report 3) */
+		if(report != &output_80)
+		{
+			return BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED);
+		}
+		if(offset != 0U || len != BLE_XBOX_OUT_SIZE)
+		{
+			return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+		}
+		memcpy(xbox_out, buf, len);
+		xbox_rumble_n++;
+		ble_xbox_rumble(xbox_out, &big, &small);
+		/* the same rumble again (Windows repeats it) is not played again */
+		if(big != xbox_rumble_last[0] || small != xbox_rumble_last[1] ||
+		   ((big | small) != 0U && !xbox_rumbling))
+		{
+			xbox_rumble_last[0] = big;
+			xbox_rumble_last[1] = small;
+			xbox_rumbling = (big | small) != 0U;
+			haptics_xinput_rumble(big, small);
+		}
+		return len;
+	}
 	if(feature && !ble_peer_is_authorized(conn))
 	{
 		return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
@@ -602,16 +868,8 @@ static void input_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 
 	if(subscription != 0U)
 	{
-		k_mutex_lock(&ble_state_mutex, K_FOREVER);
-		if(enabled)
-		{
-			ble_subscriptions |= subscription;
-		}
-		else
-		{
-			ble_subscriptions &= ~subscription;
-		}
-		k_mutex_unlock(&ble_state_mutex);
+		/* any link changed: the snapshot reads the Steam link's own state again */
+		atomic_set(&ble_subs_stale, 1);
 	}
 	if(enabled && (report == &input_40 || report == &input_41))
 	{
@@ -685,6 +943,55 @@ BT_GATT_SERVICE_DEFINE(hog_service,
 			       BT_GATT_CHRC_WRITE_WITHOUT_RESP,
 			       BT_GATT_PERM_WRITE_ENCRYPT, NULL, write_byte,
 			       &control_point));
+// clang-format on
+
+/*
+ * Device Information, per link: the Steam pad's link reads Valve's, the Xbox pad's Microsoft's
+ * (Windows picks the Xbox driver by this VID / PID). Zephyr's DIS has one set for all links.
+ */
+static char dis_serial[24];
+
+static ssize_t dis_read(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+                        uint16_t len, uint16_t offset)
+{
+	const bool xbox = conn_is_xbox(conn);
+	const char *str;
+
+	switch((uintptr_t)attr->user_data)
+	{
+		case 1:
+			str = xbox ? "Xbox Wireless Controller" : "Steam Controller";
+			break;
+		case 2:
+			str = xbox ? "Microsoft" : "Valve Corporation";
+			break;
+		case 3:
+		{
+			uint8_t pnp[7] = { 0x02 }; /* USB vendor IDs */
+
+			sys_put_le16(xbox ? BLE_XBOX_VID : 0x28DEU, &pnp[1]);
+			sys_put_le16(xbox ? BLE_XBOX_PID : 0x1303U, &pnp[3]);
+			sys_put_le16(xbox ? BLE_XBOX_VER : 0x0100U, &pnp[5]);
+			return bt_gatt_attr_read(conn, attr, buf, len, offset, pnp, sizeof(pnp));
+		}
+		default:
+			str = xbox ? "3039373130303637313034303231" : dis_serial;
+			break;
+	}
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, str, strlen(str));
+}
+
+// clang-format off
+BT_GATT_SERVICE_DEFINE(dis_service,
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_DIS),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DIS_MODEL_NUMBER, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       dis_read, NULL, (void *)1),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DIS_MANUFACTURER_NAME, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       dis_read, NULL, (void *)2),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DIS_PNP_ID, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       dis_read, NULL, (void *)3),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DIS_SERIAL_NUMBER, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       dis_read, NULL, (void *)4));
 // clang-format on
 
 static struct valve_report *ble_lizard_report(uint8_t report_id, uint8_t *attr_index,
@@ -861,6 +1168,7 @@ static int ble_start_advertising_locked(void)
 	{
 		return 0;
 	}
+	xbox_adv_stop_locked(); /* one advertiser: the Steam pad's comes first */
 	pairing = ble_pairing_window_open();
 
 	err = bt_le_filter_accept_list_clear();
@@ -937,7 +1245,8 @@ static int select_valve_identity(uint8_t *selected_id)
 	uint8_t id;
 
 	bt_id_get(identities, &identity_count);
-	while(identity_count < VALVE_IDENTITY_COUNT)
+	/* 0 unused, 1 / 2 the slots' Steam pads, 3 / 4 their Xbox pads */
+	while(identity_count < XBOX_ID_BASE + 2U)
 	{
 		int created = bt_id_create(NULL, NULL);
 
@@ -964,10 +1273,15 @@ static int select_valve_identity(uint8_t *selected_id)
 static enum bt_security_err ble_pairing_accept_cb(struct bt_conn *conn,
                                                   const struct bt_conn_pairing_feat *const feat)
 {
-	ARG_UNUSED(conn);
 	ARG_UNUSED(feat);
 
 	bledbg_accept++;
+	if(conn_is_xbox(conn))
+	{
+		/* the Xbox pad pairs in its own window only */
+		return transport_ble_xbox_pairing() ? BT_SECURITY_ERR_SUCCESS
+		                                    : BT_SECURITY_ERR_PAIR_NOT_ALLOWED;
+	}
 	if(!ble_pairing_window_open())
 	{
 		bledbg_rejected++;
@@ -986,6 +1300,16 @@ static void ble_pairing_complete_cb(struct bt_conn *conn, bool bonded)
 	struct bt_conn_info info;
 
 	bledbg_complete++;
+	if(conn_is_xbox(conn))
+	{
+		if(bonded)
+		{
+			atomic_set(&xbox_pairing, 0);
+			(void)k_work_cancel_delayable(&xbox_pairing_expiry_work);
+			(void)haptics_play_system_sound(HAPTICS_SOUND_PAIRED);
+		}
+		return;
+	}
 
 	if(bt_conn_get_info(conn, &info) == 0)
 	{
@@ -1077,14 +1401,7 @@ static int set_ble_identity_strings(void)
 		return err;
 	}
 
-	if(IS_ENABLED(CONFIG_BT_DIS_SETTINGS) && IS_ENABLED(CONFIG_SETTINGS_RUNTIME))
-	{
-		err = settings_runtime_set("bt/dis/serial", serial, strlen(serial));
-		if(err)
-		{
-			LOG_WRN("failed to set BLE DIS serial at runtime: %d", err);
-		}
-	}
+	strncpy(dis_serial, serial, sizeof(dis_serial) - 1U);
 
 	return 0;
 }
@@ -1170,12 +1487,19 @@ static void ble_connected_cb(struct bt_conn *conn, uint8_t err)
 	struct bt_conn *new_conn;
 	bool accepted;
 
+	BLE_NOTE(BLEEV_CONN, conn_id(conn), err);
 	if(err)
 	{
 		k_mutex_lock(&ble_state_mutex, K_FOREVER);
 		ble_restart_after_recycle = ble_started;
+		xbox_adv_on = false; /* it may have been the Xbox pad's advertising */
 		k_mutex_unlock(&ble_state_mutex);
+		(void)k_work_submit(&xbox_eval_work);
 		return;
+	}
+	if(xbox_on_connected(conn))
+	{
+		return; /* the Xbox pad's link */
 	}
 
 	new_conn = bt_conn_ref(conn);
@@ -1219,45 +1543,17 @@ static void ble_connected_cb(struct bt_conn *conn, uint8_t err)
 	}
 
 	ble_tx_reset();
-	/* 6 * 1.25 ms = 7.5 ms, the shortest Bluetooth LE allows; latency 0, timeout 4 s */
-	const struct bt_le_conn_param fast_param = BT_LE_CONN_PARAM_INIT(6, 6, 0, 400);
-	int ret = bt_conn_le_param_update(conn, &fast_param);
-
-	if(ret && ret != -EALREADY)
-	{
-		LOG_WRN("conn param update request failed: %d", ret);
-	}
-	else
-	{
-		LOG_INF("requested CI 7.5 ms");
-	}
-
-	/* one report per radio packet (53 + 7 B of headers), sent on the 2 Mbit/s PHY: more
-	 * reports fit into one connection event */
-	{
-		const struct bt_conn_le_data_len_param dl = {
-			.tx_max_len = CONFIG_BT_BUF_ACL_TX_SIZE,
-			.tx_max_time = BT_GAP_DATA_TIME_MAX,
-		};
-
-		ret = bt_conn_le_data_len_update(conn, &dl);
-		if(ret)
-		{
-			LOG_WRN("data length update request failed: %d", ret);
-		}
-		blelink2_phy_requests++;
-		ret = bt_conn_le_phy_update(conn, BT_CONN_LE_PHY_PARAM_2M);
-		if(ret)
-		{
-			LOG_WRN("2M PHY request failed: %d", ret);
-		}
-	}
+	atomic_set(&ble_subs_stale, 1);
+	/* 7.5 ms, 65 B packets and 2M: link_check_fn, once encryption has settled */
+	int ret;
 
 	ret = bt_gatt_exchange_mtu(conn, &mtu_exchange_params);
 	if(ret)
 	{
 		LOG_WRN("ATT MTU exchange request failed: %d", ret);
 	}
+	link_check_soon();
+	(void)k_work_submit(&xbox_eval_work); /* the Xbox pad may come in now */
 }
 
 static void ble_param_updated_cb(struct bt_conn *conn, uint16_t interval, uint16_t latency,
@@ -1265,6 +1561,11 @@ static void ble_param_updated_cb(struct bt_conn *conn, uint16_t interval, uint16
 {
 	LOG_INF("conn params updated: CI=%u (%u.%02u ms) lat=%u to=%u", interval, interval * 125 / 100,
 	        (interval * 125) % 100, latency, timeout);
+	BLE_NOTE(BLEEV_PARAM, conn_id(conn), interval | (latency ? 0x8000 : 0));
+	if(conn_is_xbox(conn) && (interval != XBOX_INTERVAL_UNITS || latency != 0U))
+	{
+		(void)k_work_reschedule(&xbox_fast_param_work, K_NO_WAIT);
+	}
 }
 
 #if defined(CONFIG_BT_SMP)
@@ -1273,6 +1574,11 @@ static void ble_security_changed_cb(struct bt_conn *conn, bt_security_t level,
 {
 	struct bt_conn_info info;
 
+	BLE_NOTE(BLEEV_SEC, conn_id(conn), level | (err << 8));
+	if(!err)
+	{
+		link_check_soon(); /* the link's requests 1 s after the last encryption start */
+	}
 	if(bt_conn_get_info(conn, &info) == 0)
 	{
 		if(err)
@@ -1283,12 +1589,6 @@ static void ble_security_changed_cb(struct bt_conn *conn, bt_security_t level,
 		else
 		{
 			LOG_DBG("security changed: id=%u level=%u", info.id, level);
-			if(info.le.phy->tx_phy != BT_GAP_LE_PHY_2M)
-			{
-				/* hosts turn down LL procedures while encryption starts: ask again now */
-				blelink2_phy_requests++;
-				(void)bt_conn_le_phy_update(conn, BT_CONN_LE_PHY_PARAM_2M);
-			}
 		}
 	}
 	else if(err)
@@ -1307,6 +1607,11 @@ static void ble_disconnected_cb(struct bt_conn *conn, uint8_t reason)
 	struct bt_conn *detached = NULL;
 
 	LOG_INF("disconnected (reason 0x%02x)", reason);
+	BLE_NOTE(BLEEV_DISC, conn_id(conn), reason);
+	if(xbox_on_disconnected(conn))
+	{
+		return;
+	}
 	k_mutex_lock(&ble_state_mutex, K_FOREVER);
 	if(active_conn == conn)
 	{
@@ -1323,6 +1628,7 @@ static void ble_disconnected_cb(struct bt_conn *conn, uint8_t reason)
 		bt_conn_unref(detached);
 		ble_lizard_input_queue_reset();
 	}
+	(void)k_work_submit(&xbox_eval_work); /* no Steam pad: no Xbox pad advertising */
 }
 
 static void ble_restart_advertising_handler(struct k_work *work)
@@ -1445,9 +1751,509 @@ static void ble_pairing_expiry_handler(struct k_work *work)
 	}
 }
 
+
+/* ---- the Xbox pad over Bluetooth (v51.20) ---- */
+
+static uint8_t xbox_identity(void)
+{
+	return (uint8_t)(ble_identity + 2U); /* 1 -> 3, 2 -> 4 */
+}
+
+static bool xbox_wanted(void)
+{
+	return sc26re_cfg_get(SC26RE_CFG_PAD_OUT) != 0;
+}
+
+bool transport_ble_xbox_pairing(void)
+{
+	return atomic_get(&xbox_pairing) != 0 && k_uptime_get() < xbox_pairing_deadline_ms;
+}
+
+bool transport_ble_xbox_connected(void)
+{
+	return xbox_conn != NULL;
+}
+
+bool transport_ble_xbox_ready(void)
+{
+	return xbox_conn != NULL && xbox_ready;
+}
+
+static const struct bt_data xbox_advertising[] = {
+	BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
+	BT_DATA_BYTES(BT_DATA_GAP_APPEARANCE, 0xc4, 0x03),
+	BT_DATA_BYTES(BT_DATA_UUID16_ALL, BT_UUID_16_ENCODE(BT_UUID_HIDS_VAL)),
+};
+static const char xbox_name[] = "Xbox Wireless Controller";
+
+/* lifecycle mutex held */
+static void xbox_adv_stop_locked(void)
+{
+	if(xbox_adv_on)
+	{
+		int err = bt_le_adv_stop();
+
+		BLE_NOTE(BLEEV_XADV_STOP, xbox_identity(), err);
+		xbox_adv_on = false;
+	}
+}
+
+/* lifecycle mutex held: advertise the Xbox pad when its slot's Steam pad is connected, it is
+ * not, and it is paired (to its bond only) or in its pairing window (to anyone) */
+static void xbox_adv_update_locked(void)
+{
+	struct ble_filter_context filter = { 0 };
+	const bool pairing = transport_ble_xbox_pairing();
+	uint32_t options = BT_LE_ADV_OPT_CONN;
+	bool steam_up, have_xbox;
+	int err;
+
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	steam_up = ble_started && !ble_advertising_suspended && !ble_disconnect_pending &&
+	           active_conn != NULL;
+	have_xbox = xbox_conn != NULL;
+	k_mutex_unlock(&ble_state_mutex);
+	if(!steam_up || have_xbox || !(pairing || xbox_wanted()))
+	{
+		xbox_adv_stop_locked();
+		return;
+	}
+	if(xbox_adv_on)
+	{
+		return;
+	}
+	if(!pairing && !identity_has_bond(xbox_identity()))
+	{
+		return; /* checked every second: no radio command while there is nothing to do */
+	}
+	err = bt_le_filter_accept_list_clear();
+	if(err)
+	{
+		BLE_NOTE(BLEEV_FAL, xbox_identity(), err);
+		return;
+	}
+	if(!pairing)
+	{
+		bt_foreach_bond(xbox_identity(), add_bond_to_filter, &filter);
+		if(filter.err || filter.count == 0U)
+		{
+			BLE_NOTE(BLEEV_FAL, xbox_identity(), filter.err);
+			return;
+		}
+		options |= BT_LE_ADV_OPT_FILTER_CONN | BT_LE_ADV_OPT_FILTER_SCAN_REQ;
+	}
+
+	struct bt_le_adv_param param =
+	    BT_LE_ADV_PARAM_INIT(options, BT_GAP_ADV_FAST_INT_MIN_2, BT_GAP_ADV_FAST_INT_MAX_2, NULL);
+	const struct bt_data scan_response[] = {
+		BT_DATA(BT_DATA_NAME_COMPLETE, xbox_name, sizeof(xbox_name) - 1U),
+	};
+
+	param.id = xbox_identity();
+	err = bt_le_adv_start(&param, xbox_advertising, ARRAY_SIZE(xbox_advertising), scan_response,
+	                      ARRAY_SIZE(scan_response));
+	BLE_NOTE(BLEEV_XADV, param.id, err | (pairing ? 0x4000 : 0));
+	if(err == 0)
+	{
+		xbox_adv_on = true;
+	}
+}
+
+static void xbox_eval_fn(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	k_mutex_lock(&ble_lifecycle_mutex, K_FOREVER);
+	xbox_adv_update_locked();
+	k_mutex_unlock(&ble_lifecycle_mutex);
+}
+
+static void xbox_mtu_done(struct bt_conn *conn, uint8_t err, struct bt_gatt_exchange_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(err);
+	ARG_UNUSED(params);
+}
+
+/* the callback is required: an exchange without one crashed in the response (test 11) */
+static struct bt_gatt_exchange_params xbox_mtu_params = {
+	.func = xbox_mtu_done,
+};
+
+static bool xbox_on_connected(struct bt_conn *conn)
+{
+	bool accepted;
+
+	if(!conn_is_xbox(conn))
+	{
+		return false;
+	}
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	xbox_adv_on = false; /* a connection ends the advertising */
+	accepted = ble_started && !ble_advertising_suspended && xbox_conn == NULL &&
+	           conn_id(conn) == xbox_identity();
+	if(accepted)
+	{
+		xbox_conn = bt_conn_ref(conn);
+		(void)atomic_inc(&xbox_tx_gen);
+		atomic_set(&xbox_in_flight, 0);
+		xbox_ready = false;
+		xbox_ready_checked_ms = 0;
+		xbox_dirty = true;
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	if(!accepted)
+	{
+		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		return true;
+	}
+	/* 10 ms, 65 B and 2M once encryption has settled (link_check_fn) */
+	(void)bt_gatt_exchange_mtu(conn, &xbox_mtu_params);
+	link_check_soon();
+	return true;
+}
+
+static bool xbox_on_disconnected(struct bt_conn *conn)
+{
+	struct bt_conn *detached = NULL;
+
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn == conn)
+	{
+		detached = xbox_conn;
+		xbox_conn = NULL;
+		xbox_ready = false;
+		atomic_set(&xbox_in_flight, 0);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	if(detached == NULL)
+	{
+		return false;
+	}
+	bt_conn_unref(detached);
+	if(xbox_rumbling)
+	{
+		/* the game's rumble must not stay on */
+		xbox_rumbling = false;
+		xbox_rumble_last[0] = xbox_rumble_last[1] = 0U;
+		haptics_xinput_rumble(0, 0);
+	}
+	(void)k_work_submit(&xbox_eval_work);
+	return true;
+}
+
+static void xbox_tx_done(struct bt_conn *conn, void *user_data)
+{
+	ARG_UNUSED(conn);
+	if((uintptr_t)user_data == (uintptr_t)atomic_get(&xbox_tx_gen))
+	{
+		atomic_set(&xbox_in_flight, 0);
+	}
+}
+
+/* the report loop: the Xbox pad's report, one in flight */
+static void xbox_send(void)
+{
+	struct bt_conn *conn = NULL;
+	uint32_t now = ble_now_us();
+	int64_t now_ms = k_uptime_get();
+	int err;
+
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn != NULL)
+	{
+		conn = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	if(conn == NULL)
+	{
+		xbox_ready = false;
+		return;
+	}
+	if(!xbox_ready || now_ms - xbox_ready_checked_ms >= 20)
+	{
+		/* the subscription is stored with the bond and holds from the connection on; the
+		 * report goes only once the link is encrypted again (test 16: 15 refusals) */
+		xbox_ready_checked_ms = now_ms;
+		xbox_ready = bt_conn_get_security(conn) >= BT_SECURITY_L2 &&
+		             bt_gatt_is_subscribed(conn, &hog_service.attrs[VALVE_PRIMARY_INPUT_ATTR],
+		                                   BT_GATT_CCC_NOTIFY);
+	}
+	if(!xbox_ready)
+	{
+		goto out;
+	}
+	/* a completion that never came (test 13: 1 report sent, then none): after 300 ms the
+	 * report goes again; a late completion carries an old generation and is ignored */
+	if(atomic_get(&xbox_in_flight) != 0 && now - xbox_last_sent_us > 300000U)
+	{
+		(void)atomic_inc(&xbox_tx_gen);
+		atomic_set(&xbox_in_flight, 0);
+		xbox_dirty = true;
+		xbox_unstuck++;
+		BLE_NOTE(BLEEV_XUNSTUCK, xbox_identity(), (int)MIN(xbox_unstuck, 32767U));
+	}
+	if(atomic_get(&xbox_in_flight) != 0 || !xbox_dirty)
+	{
+		goto out;
+	}
+	{
+		struct bt_gatt_notify_params params = {
+			.attr = &hog_service.attrs[VALVE_PRIMARY_INPUT_ATTR],
+			.data = xbox_in,
+			.len = sizeof(xbox_in),
+			.func = xbox_tx_done,
+			.user_data = (void *)(uintptr_t)atomic_get(&xbox_tx_gen),
+		};
+
+		atomic_set(&xbox_in_flight, 1);
+		err = bt_gatt_notify_cb(conn, &params);
+		if(err)
+		{
+			atomic_set(&xbox_in_flight, 0);
+			xbox_fail_n++;
+			xbox_notify_err = err;
+		}
+		else
+		{
+			xbox_dirty = false;
+			xbox_last_sent_us = now;
+			xbox_sent_n++;
+		}
+	}
+out:
+	bt_conn_unref(conn);
+}
+
+void transport_ble_set_xinput(const uint8_t rep[20])
+{
+	uint8_t in[BLE_XBOX_IN_SIZE];
+
+	bt_att_nowait_thread = k_current_get();
+	ble_xbox_from_xinput(rep, in);
+	if(memcmp(in, xbox_in, sizeof(in)) != 0)
+	{
+		memcpy(xbox_in, in, sizeof(in));
+		xbox_dirty = true;
+	}
+	xbox_send();
+}
+
+/* Windows moved the Xbox pad's link to up to 43.75 ms now and then and the pad lagged by up to
+ * a second (test 5): ask for its 10 ms again, at most every 2 s */
+static void xbox_fast_param_fn(struct k_work *work)
+{
+	static int64_t last_ms;
+	const struct bt_le_conn_param fast =
+	    BT_LE_CONN_PARAM_INIT(XBOX_INTERVAL_UNITS, XBOX_INTERVAL_UNITS, 0, 400);
+	struct bt_conn *conn = NULL;
+	int64_t now = k_uptime_get();
+
+	if(now - last_ms < 2000)
+	{
+		(void)k_work_reschedule(k_work_delayable_from_work(work), K_MSEC(2000 - (now - last_ms)));
+		return;
+	}
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn != NULL)
+	{
+		conn = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	if(conn == NULL)
+	{
+		return;
+	}
+	if(bt_conn_get_security(conn) >= BT_SECURITY_L2)
+	{
+		last_ms = now;
+		BLE_NOTE(BLEEV_PARAM_REQ, conn_id(conn), bt_conn_le_param_update(conn, &fast));
+	}
+	bt_conn_unref(conn);
+}
+
+/*
+ * 7.5 ms (the Xbox pad 10 ms), 65 B packets and 2M, asked for 1 s after encryption has
+ * settled, again every 3 s until they are there. Asked for at the connection they now and then
+ * met the PC's second encryption start (key refresh) and stayed unanswered, and every later
+ * procedure on both links queued behind them (tests 17-19).
+ */
+static uint8_t link_check_left;
+
+static void link_check_one(struct bt_conn *conn)
+{
+	struct bt_conn_info info;
+	uint16_t units;
+
+	if(conn == NULL || bt_conn_get_info(conn, &info) != 0 || info.state != BT_CONN_STATE_CONNECTED ||
+	   info.security.level < BT_SECURITY_L2)
+	{
+		return;
+	}
+	units = info.id >= XBOX_ID_BASE ? XBOX_INTERVAL_UNITS : 6U;
+	if(info.le.interval_us != units * 1250U)
+	{
+		const struct bt_le_conn_param p = BT_LE_CONN_PARAM_INIT(units, units, 0, 400);
+
+		BLE_NOTE(BLEEV_PARAM_REQ, info.id, bt_conn_le_param_update(conn, &p));
+	}
+	if(info.le.data_len->tx_max_len < CONFIG_BT_BUF_ACL_TX_SIZE)
+	{
+		const struct bt_conn_le_data_len_param dl = {
+			.tx_max_len = CONFIG_BT_BUF_ACL_TX_SIZE,
+			.tx_max_time = BT_GAP_DATA_TIME_MAX,
+		};
+
+		BLE_NOTE(BLEEV_DLE_REQ, info.id, bt_conn_le_data_len_update(conn, &dl));
+	}
+	if(info.le.phy->tx_phy != BT_GAP_LE_PHY_2M)
+	{
+		blelink2_phy_requests++;
+		BLE_NOTE(BLEEV_PHY_REQ, info.id, bt_conn_le_phy_update(conn, BT_CONN_LE_PHY_PARAM_2M));
+	}
+}
+
+static void link_check_fn(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(link_check_work, link_check_fn);
+
+static void link_check_fn(struct k_work *work)
+{
+	struct bt_conn *c[2] = { NULL, NULL };
+
+	ARG_UNUSED(work);
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(active_conn != NULL)
+	{
+		c[0] = bt_conn_ref(active_conn);
+	}
+	if(xbox_conn != NULL)
+	{
+		c[1] = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	for(int i = 0; i < 2; i++)
+	{
+		if(c[i] != NULL)
+		{
+			link_check_one(c[i]);
+			bt_conn_unref(c[i]);
+		}
+	}
+	if(link_check_left > 0U)
+	{
+		link_check_left--;
+		(void)k_work_reschedule(&link_check_work, K_SECONDS(3));
+	}
+}
+
+static void link_check_soon(void)
+{
+	link_check_left = 5U;
+	(void)k_work_reschedule(&link_check_work, K_MSEC(1000));
+}
+
+static void xbox_pairing_expiry_fn(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	atomic_set(&xbox_pairing, 0);
+	k_mutex_lock(&ble_lifecycle_mutex, K_FOREVER);
+	xbox_adv_stop_locked();
+	xbox_adv_update_locked(); /* back to its bond, if it has one */
+	k_mutex_unlock(&ble_lifecycle_mutex);
+}
+static K_WORK_DELAYABLE_DEFINE(xbox_pairing_expiry_work, xbox_pairing_expiry_fn);
+
+static void xbox_pair_fn(struct k_work *work)
+{
+	struct bt_conn *conn = NULL;
+
+	ARG_UNUSED(work);
+	/* pairing the Xbox pad asks for it: Pad output "Steam Controller" becomes "Steam + Xbox
+	 * 360" (test 12 advertised nothing with Pad output left on the Steam pad only) */
+	if(sc26re_cfg_get(SC26RE_CFG_PAD_OUT) == 0)
+	{
+		(void)sc26re_cfg_set(SC26RE_CFG_PAD_OUT, 2, true);
+	}
+	k_mutex_lock(&ble_lifecycle_mutex, K_FOREVER);
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn != NULL)
+	{
+		conn = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	xbox_adv_stop_locked();
+	if(conn != NULL)
+	{
+		(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		bt_conn_unref(conn);
+	}
+	/* the slot's Xbox pad starts over: its old pairing goes (the Steam pad's stays) */
+	BLE_NOTE(BLEEV_XPAIR, xbox_identity(), bt_unpair(xbox_identity(), NULL));
+	xbox_pairing_deadline_ms = k_uptime_get() + XBOX_PAIRING_MS;
+	atomic_set(&xbox_pairing, 1);
+	(void)k_work_reschedule(&xbox_pairing_expiry_work, K_MSEC(XBOX_PAIRING_MS));
+	xbox_adv_update_locked(); /* or when the Steam pad connects / the old link is gone */
+	k_mutex_unlock(&ble_lifecycle_mutex);
+}
+static K_WORK_DEFINE(xbox_pair_work, xbox_pair_fn);
+
+int transport_ble_xbox_pair(void)
+{
+	if(!ble_started)
+	{
+		return -ENOTCONN;
+	}
+	(void)k_work_submit(&xbox_pair_work);
+	return 0;
+}
+
+/* sc26re/rmp_diag (xinput_diag): sent, failed (le16), rumble writes (le16) */
+void transport_ble_xbox_diag(uint8_t out[6])
+{
+	sys_put_le16(xbox_sent_n, &out[0]);
+	sys_put_le16(xbox_fail_n, &out[2]);
+	sys_put_le16(xbox_rumble_n, &out[4]);
+}
+
+/* sc26re/xblink: [0] up, [1] identity, [2] tx PHY, [3] security, [4] interval us, [8] tx
+ * length, [10] key size, [12] MTU, [14] in flight, [15] last notify error, [16] notify fails,
+ * [20] completions recovered */
+void transport_ble_xbox_link(uint8_t out[24])
+{
+	struct bt_conn *conn = NULL;
+	struct bt_conn_info info;
+
+	memset(out, 0, 24);
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn != NULL)
+	{
+		conn = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	if(conn != NULL)
+	{
+		if(bt_conn_get_info(conn, &info) == 0)
+		{
+			out[0] = 1U;
+			out[1] = info.id;
+			out[2] = info.le.phy->tx_phy;
+			out[3] = (uint8_t)info.security.level;
+			sys_put_le32(info.le.interval_us, &out[4]);
+			sys_put_le16(info.le.data_len->tx_max_len, &out[8]);
+			out[10] = info.security.enc_key_size;
+		}
+		sys_put_le16(bt_gatt_get_mtu(conn), &out[12]);
+		bt_conn_unref(conn);
+	}
+	out[14] = (uint8_t)atomic_get(&xbox_in_flight);
+	out[15] = (uint8_t)(int8_t)xbox_notify_err;
+	sys_put_le32(xbox_fail_n, &out[16]);
+	sys_put_le32(xbox_unstuck, &out[20]);
+}
+
 static void ble_recycled_cb(void)
 {
 	(void)k_work_reschedule(&ble_restart_advertising_work, K_NO_WAIT);
+	(void)k_work_submit(&xbox_eval_work);
 }
 
 bool transport_ble_connected(void)
@@ -1463,9 +2269,14 @@ bool transport_ble_connected(void)
 	return connected;
 }
 
+static void ble_data_len_cb(struct bt_conn *conn, struct bt_conn_le_data_len_info *info)
+{
+	BLE_NOTE(BLEEV_DLE, conn_id(conn), info->tx_max_len);
+}
+
 static void ble_phy_updated_cb(struct bt_conn *conn, struct bt_conn_le_phy_info *param)
 {
-	ARG_UNUSED(conn);
+	BLE_NOTE(BLEEV_PHY, conn_id(conn), param->tx_phy);
 	blelink2_phy_updates++;
 	blelink2_last_phy = param->tx_phy;
 	LOG_INF("PHY tx %u rx %u", param->tx_phy, param->rx_phy);
@@ -1477,6 +2288,7 @@ BT_CONN_CB_DEFINE(ble_conn_cbs) = {
 	.recycled = ble_recycled_cb,
 	.le_param_updated = ble_param_updated_cb,
 	.le_phy_updated = ble_phy_updated_cb,
+	.le_data_len_updated = ble_data_len_cb,
 #if defined(CONFIG_BT_SMP)
 	.security_changed = ble_security_changed_cb,
 #endif
@@ -1501,7 +2313,7 @@ int transport_ble_init(void)
 		uint8_t slot = 0U;
 		bool pairing_requested = false;
 
-		ble_slot_from_chord = hardware_take_ble_request(&slot, &pairing_requested);
+		ble_slot_from_chord = hardware_take_ble_request(&slot, &pairing_requested, &xbox_pair_at_start);
 		if(ble_slot_from_chord)
 		{
 			ble_slot = slot;
@@ -1610,6 +2422,12 @@ int transport_ble_init(void)
 
 out:
 	k_mutex_unlock(&ble_lifecycle_mutex);
+	if(!err && xbox_pair_at_start)
+	{
+		/* X + RB / X + LB held to the second chime: the slot's Xbox pad pairs */
+		xbox_pair_at_start = false;
+		(void)transport_ble_xbox_pair();
+	}
 	return err;
 }
 
@@ -1646,12 +2464,26 @@ int transport_ble_clear_bonds(uint8_t id)
 		ble_disconnect_pending = true;
 		conn = bt_conn_ref(active_conn);
 	}
+	struct bt_conn *xconn = NULL;
+
+	/* the slot's Xbox pad goes with its Steam pad */
+	if(xbox_conn != NULL && (id == TRANSPORT_BLE_ID_ALL || id == ble_identity))
+	{
+		xconn = bt_conn_ref(xbox_conn);
+	}
 	k_mutex_unlock(&ble_state_mutex);
 	ble_stop_advertising_locked();
-
+	xbox_adv_stop_locked();
+	if(xconn != NULL)
+	{
+		(void)bt_conn_disconnect(xconn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		bt_conn_unref(xconn);
+	}
 	if(id == TRANSPORT_BLE_ID_ALL)
 	{
-		for(uint8_t valve_id = 1; valve_id < VALVE_IDENTITY_COUNT; ++valve_id)
+		atomic_set(&xbox_pairing, 0);
+		/* every identity: the Steam pads (1, 2) and their Xbox pads (3, 4) */
+		for(uint8_t valve_id = 1; valve_id < XBOX_ID_BASE + 2U; ++valve_id)
 		{
 			int unpair_err = bt_unpair(valve_id, NULL);
 
@@ -1664,6 +2496,15 @@ int transport_ble_clear_bonds(uint8_t id)
 	else
 	{
 		err = bt_unpair(id, NULL);
+		if(id >= 1U && id < XBOX_ID_BASE)
+		{
+			int xerr = bt_unpair((uint8_t)(id + 2U), NULL);
+
+			if(xerr && err == 0)
+			{
+				err = xerr;
+			}
+		}
 	}
 	if(conn != NULL)
 	{
@@ -1737,7 +2578,23 @@ void transport_ble_deactivate(void)
 	}
 	k_mutex_unlock(&ble_state_mutex);
 
+	struct bt_conn *xconn = NULL;
+
+	k_mutex_lock(&ble_state_mutex, K_FOREVER);
+	if(xbox_conn != NULL)
+	{
+		xconn = bt_conn_ref(xbox_conn);
+	}
+	k_mutex_unlock(&ble_state_mutex);
+	atomic_set(&xbox_pairing, 0);
+	(void)k_work_cancel_delayable(&xbox_pairing_expiry_work);
+	xbox_adv_stop_locked();
 	ble_stop_advertising_locked();
+	if(xconn != NULL)
+	{
+		(void)bt_conn_disconnect(xconn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		bt_conn_unref(xconn);
+	}
 	if(conn != NULL)
 	{
 		ble_disconnect_or_retry(conn);
@@ -1759,6 +2616,19 @@ int transport_ble_send(const struct controller_report *report)
 	int err;
 
 	bt_att_nowait_thread = k_current_get();
+	{
+		/* the Xbox pad: a held report goes again; its advertising is looked at every second
+		 * (Pad output changed, a bond appeared) */
+		static int64_t xbox_eval_ms;
+		int64_t now_ms = k_uptime_get();
+
+		xbox_send();
+		if(now_ms - xbox_eval_ms >= 1000)
+		{
+			xbox_eval_ms = now_ms;
+			(void)k_work_submit(&xbox_eval_work);
+		}
+	}
 	snapshot = ble_connection_snapshot_take();
 
 	if(snapshot.conn == NULL)

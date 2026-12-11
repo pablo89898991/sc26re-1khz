@@ -126,9 +126,11 @@ uint32_t hardware_read_buttons(void);
 /* Bluetooth boot chord (B + RB right slot, B + LB left slot), decided in main.c and handed to
  * the Bluetooth transport in GPREGRET[1], also across the reboot into Bluetooth mode:
  * 0xC0 | pair << 1 | slot. hardware_take_ble_request() reads and clears it. */
-#define HARDWARE_BLE_REQUEST(slot, pair) (0xC0U | ((pair) ? 2U : 0U) | ((uint8_t)(slot) & 1U))
-#define HARDWARE_BLE_REQUEST_VALID(v) (((v) & 0xFCU) == 0xC0U)
-bool hardware_take_ble_request(uint8_t *slot, bool *pair);
+#define HARDWARE_BLE_REQUEST(slot, pair, xbox) \
+	(0xC0U | ((xbox) ? 4U : 0U) | ((pair) ? 2U : 0U) | ((uint8_t)(slot) & 1U))
+#define HARDWARE_BLE_REQUEST_VALID(v) (((v) & 0xF8U) == 0xC0U)
+/* xbox: X + RB / X + LB held: pair the slot's Xbox pad (v51.20) */
+bool hardware_take_ble_request(uint8_t *slot, bool *pair, bool *xbox);
 void hardware_haptic_pulse(void);
 int hardware_haptic_tone(uint32_t frequency_hz, uint32_t duration_ms);
 
@@ -163,6 +165,17 @@ void transport_ble_deactivate(void);
 int transport_ble_clear_bonds(uint8_t id);
 bool transport_ble_connected(void);
 bool transport_ble_pairing_window_open(void);
+/* The Xbox pad over Bluetooth (v51.20): a second link from the same PC on the slot's own
+ * Xbox identity (Microsoft VID / PID, xinputhid), next to the Steam pad */
+int transport_ble_xbox_pair(void);             /* open its pairing window (60 s) */
+bool transport_ble_xbox_pairing(void);         /* the window is open */
+bool transport_ble_xbox_connected(void);       /* its link is up */
+bool transport_ble_xbox_ready(void);           /* up, encrypted and subscribed */
+void transport_ble_set_xinput(const uint8_t rep[20]); /* the USB Xbox 360 report */
+void transport_ble_xbox_diag(uint8_t out[6]);  /* sent (le16), fails (le16), rumble writes (le16) */
+void transport_ble_xbox_link(uint8_t out[24]); /* sc26re/xblink */
+void transport_ble_note(uint8_t type, uint8_t id, int code); /* sc26re/bleev/<n> */
+void transport_ble_events(uint8_t n, uint8_t out[33]);
 /* Bluetooth pairing diagnostics (sc26re/bledbg) */
 void transport_ble_debug(uint8_t out[32]);
 void transport_ble_link_debug(uint8_t out[32]);

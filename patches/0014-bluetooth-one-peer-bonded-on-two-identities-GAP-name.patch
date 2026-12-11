@@ -1,0 +1,221 @@
+From c5002e68ff29ad88afda159f28f3607986deb774 Mon Sep 17 00:00:00 2001
+From: sc26re <sc26re@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:45:24 +0100
+Subject: [PATCH] bluetooth: one peer bonded on two identities, GAP name per
+ connection
+
+---
+ subsys/bluetooth/host/hci_core.h    |  4 ++
+ subsys/bluetooth/host/id.c          | 92 +++++++++++++++++++++++++++++
+ subsys/bluetooth/host/keys.h        |  2 +
+ subsys/bluetooth/host/smp.c         | 12 +++-
+ subsys/bluetooth/services/gap_svc.c | 13 +++-
+ 5 files changed, 120 insertions(+), 3 deletions(-)
+
+diff --git a/subsys/bluetooth/host/hci_core.h b/subsys/bluetooth/host/hci_core.h
+index 132f94a50cd..3279a287873 100644
+--- a/subsys/bluetooth/host/hci_core.h
++++ b/subsys/bluetooth/host/hci_core.h
+@@ -491,6 +491,10 @@ void bt_id_add(struct bt_keys *keys);
+ void bt_id_del(struct bt_keys *keys);
+ 
+ struct bt_keys *bt_id_find_conflict(struct bt_keys *candidate);
++/* sc26re: two local identities that may both bond the same peer (an application hook) */
++bool bt_id_peer_shared(uint8_t id_a, uint8_t id_b);
++/* a conflict that is not such a shared pair */
++struct bt_keys *bt_id_find_unshared_conflict(struct bt_keys *candidate);
+ 
+ int bt_setup_random_id_addr(void);
+ int bt_setup_public_id_addr(void);
+diff --git a/subsys/bluetooth/host/id.c b/subsys/bluetooth/host/id.c
+index bdcb21e8078..56e61a4e93a 100644
+--- a/subsys/bluetooth/host/id.c
++++ b/subsys/bluetooth/host/id.c
+@@ -997,6 +997,74 @@ static void find_rl_conflict(struct bt_keys *resident, void *user_data)
+ 	}
+ }
+ 
++/* sc26re: by default no two identities share a peer (upstream behaviour) */
++__weak bool bt_id_peer_shared(uint8_t id_a, uint8_t id_b)
++{
++	ARG_UNUSED(id_a);
++	ARG_UNUSED(id_b);
++	return false;
++}
++
++struct unshared_conflict {
++	struct bt_keys *candidate;
++	struct bt_keys *found;
++};
++
++static void find_unshared_conflict(struct bt_keys *resident, void *user_data)
++{
++	struct unshared_conflict *c = user_data;
++
++	if (c->found || resident == c->candidate || (resident->state & BT_KEYS_ID_ADDED) == 0) {
++		return;
++	}
++	if (!bt_addr_le_eq(&c->candidate->addr, &resident->addr) &&
++	    (bt_irk_eq(&c->candidate->irk, &(struct bt_irk){}) ||
++	     !bt_irk_eq(&c->candidate->irk, &resident->irk))) {
++		return;
++	}
++	if (resident->id != c->candidate->id &&
++	    bt_id_peer_shared(c->candidate->id, resident->id)) {
++		return;
++	}
++	c->found = resident;
++}
++
++struct bt_keys *bt_id_find_unshared_conflict(struct bt_keys *candidate)
++{
++	struct unshared_conflict c = { .candidate = candidate };
++
++	bt_keys_foreach_type(BT_KEYS_IRK, find_unshared_conflict, &c);
++	return c.found;
++}
++
++/* the bond of the same peer on a shared identity that holds the resolving list entry */
++struct share_find {
++	struct bt_keys *keys;
++	struct bt_keys *found;
++	uint8_t want; /* state bits the partner must have */
++};
++
++static void share_find_cb(struct bt_keys *other, void *user_data)
++{
++	struct share_find *f = user_data;
++
++	if (f->found || other == f->keys || other->id == f->keys->id ||
++	    !bt_addr_le_eq(&other->addr, &f->keys->addr) ||
++	    !bt_id_peer_shared(f->keys->id, other->id) ||
++	    (other->state & f->want) != f->want) {
++		return;
++	}
++	f->found = other;
++}
++
++static struct bt_keys *id_share_find(struct bt_keys *keys, uint8_t want)
++{
++	struct share_find f = { .keys = keys, .want = want };
++
++	bt_keys_foreach_type(BT_KEYS_IRK, share_find_cb, &f);
++	return f.found;
++}
++
+ struct bt_keys *bt_id_find_conflict(struct bt_keys *candidate)
+ {
+ 	struct bt_id_conflict conflict = {
+@@ -1023,6 +1091,14 @@ void bt_id_add(struct bt_keys *keys)
+ 	__ASSERT_NO_MSG(keys != NULL);
+ 	/* We assume (and could assert) !bt_id_find_conflict(keys) here. */
+ 
++	/* sc26re: the peer is already in the resolving list through its bond on a shared
++	 * identity (one entry per peer: the controller refuses a second one) */
++	if ((keys->state & BT_KEYS_ID_ADDED) == 0U &&
++	    id_share_find(keys, BT_KEYS_ID_ADDED) != NULL) {
++		keys->state |= BT_KEYS_ID_ADDED | BT_KEYS_ID_SHARED;
++		return;
++	}
++
+ 	/* Nothing to be done if host-side resolving is used */
+ 	if (!bt_dev.le.rl_size || bt_dev.le.rl_entries > bt_dev.le.rl_size) {
+ 		bt_dev.le.rl_entries++;
+@@ -1179,6 +1255,22 @@ void bt_id_del(struct bt_keys *keys)
+ 
+ 	LOG_DBG("addr %s", bt_addr_le_str(&keys->addr));
+ 
++	/* sc26re: a bond that shares another identity's entry leaves it alone */
++	if (keys->state & BT_KEYS_ID_SHARED) {
++		keys->state &= ~(BT_KEYS_ID_ADDED | BT_KEYS_ID_SHARED);
++		return;
++	}
++	/* the entry's owner goes: a sharing bond inherits the entry as it is */
++	if (keys->state & BT_KEYS_ID_ADDED) {
++		struct bt_keys *heir = id_share_find(keys, BT_KEYS_ID_ADDED | BT_KEYS_ID_SHARED);
++
++		if (heir != NULL) {
++			heir->state &= ~BT_KEYS_ID_SHARED;
++			keys->state &= ~BT_KEYS_ID_ADDED;
++			return;
++		}
++	}
++
+ 	if (!bt_dev.le.rl_size ||
+ 	    bt_dev.le.rl_entries > bt_dev.le.rl_size + 1) {
+ 		__ASSERT_NO_MSG(bt_dev.le.rl_entries > 0);
+diff --git a/subsys/bluetooth/host/keys.h b/subsys/bluetooth/host/keys.h
+index 4fd0f38cb5d..b572f43e6b2 100644
+--- a/subsys/bluetooth/host/keys.h
++++ b/subsys/bluetooth/host/keys.h
+@@ -37,6 +37,8 @@ enum {
+ 	BT_KEYS_ID_PENDING_ADD = BIT(0),
+ 	BT_KEYS_ID_PENDING_DEL = BIT(1),
+ 	BT_KEYS_ID_ADDED = BIT(2),
++	/* sc26re: in the resolving list through another identity's bond of the same peer */
++	BT_KEYS_ID_SHARED = BIT(3),
+ };
+ 
+ enum {
+diff --git a/subsys/bluetooth/host/smp.c b/subsys/bluetooth/host/smp.c
+index 5c62124022d..d99d1a2b801 100644
+--- a/subsys/bluetooth/host/smp.c
++++ b/subsys/bluetooth/host/smp.c
+@@ -4135,7 +4135,8 @@ static uint8_t smp_id_add_replace(struct bt_smp *smp, struct bt_keys *new_bond)
+ 	 */
+ 	__ASSERT_NO_MSG(!(smp->remote_dist & BT_SMP_DIST_ID_KEY));
+ 
+-	conflict = bt_id_find_conflict(new_bond);
++	/* sc26re: a bond of the same peer on a shared identity is no conflict */
++	conflict = bt_id_find_unshared_conflict(new_bond);
+ 	if (conflict) {
+ 		LOG_DBG("New bond conflicts with a bond on id %d.", conflict->id);
+ 	}
+@@ -4159,9 +4160,16 @@ static uint8_t smp_id_add_replace(struct bt_smp *smp, struct bt_keys *new_bond)
+ 
+ 		unpair_err = bt_unpair(conflict->id, &conflict->addr);
+ 		__ASSERT_NO_MSG(!unpair_err);
++		/* sc26re: the peer may sit on more identities (a slot's Steam and Xbox pads) */
++		while ((conflict = bt_id_find_unshared_conflict(new_bond)) != NULL) {
++			unpair_err = bt_unpair(conflict->id, &conflict->addr);
++			__ASSERT_NO_MSG(!unpair_err);
++			if (unpair_err) {
++				break;
++			}
++		}
+ 	}
+ 
+-	__ASSERT_NO_MSG(!bt_id_find_conflict(new_bond));
+ 	bt_id_add(new_bond);
+ 	return 0;
+ }
+diff --git a/subsys/bluetooth/services/gap_svc.c b/subsys/bluetooth/services/gap_svc.c
+index 4a133bca5d9..804a32e4701 100644
+--- a/subsys/bluetooth/services/gap_svc.c
++++ b/subsys/bluetooth/services/gap_svc.c
+@@ -20,10 +20,21 @@
+ #define BT_GATT_CENTRAL_ADDR_RES_SUPP		1
+ 
+ 
++/* sc26re: the name one connection sees (an identity that is another device); NULL: the name */
++__weak const char *bt_gap_conn_name(struct bt_conn *conn)
++{
++	ARG_UNUSED(conn);
++	return NULL;
++}
++
+ static ssize_t read_name(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+ 			 void *buf, uint16_t len, uint16_t offset)
+ {
+-	const char *name = bt_get_name();
++	const char *name = bt_gap_conn_name(conn);
++
++	if (name == NULL) {
++		name = bt_get_name();
++	}
+ 
+ 	return bt_gatt_attr_read(conn, attr, buf, len, offset, name,
+ 				 strlen(name));
+-- 
+2.43.0
+
