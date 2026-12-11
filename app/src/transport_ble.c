@@ -609,6 +609,13 @@ static uint32_t ble_conn_subscriptions(struct bt_conn *conn)
 	};
 	uint32_t v = 0U;
 
+	/* the stored subscriptions hold from the connection on; until the link is encrypted again
+	 * nothing may go (as in v51.19, where they arrived with the encryption): the reports sent
+	 * meanwhile were refused (keyboard reports refused, fwtest test 27) */
+	if(bt_conn_get_security(conn) < BT_SECURITY_L2)
+	{
+		return 0U;
+	}
 	for(size_t i = 0; i < ARRAY_SIZE(subs); i++)
 	{
 		if(bt_gatt_is_subscribed(conn, &hog_service.attrs[subs[i].attr], BT_GATT_CCC_NOTIFY))
