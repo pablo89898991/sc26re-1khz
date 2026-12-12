@@ -17,7 +17,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 **A remapper inside the controller**
 - Four profiles stored in the controller. Every input can become keyboard keys, mouse buttons and movement, or Steam / Xbox pad buttons: back buttons, stick touch, grip touch, trackpads, triggers (soft and full pull), the gyro and the accelerometer.
 - It works **without Steam** and on any computer. Switch profiles on the controller with Steam + D-pad.
-- **Xbox 360 pad (XInput)** for games that read it, with rumble back to the controller: over the USB cable, and over the Puck once the Puck is patched with the [Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html)'s XInput option. Windows' own Xbox 360 driver takes it.
+- **Xbox pad (XInput)** for games that read it, with rumble back to the controller: over the USB cable, over the Puck once the Puck is patched with the [Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html)'s XInput option, and **over Bluetooth** as a second device, "Xbox Wireless Controller", next to the Steam pad (v51.20+). Windows' own Xbox drivers take it. **Pad output** chooses Steam Controller only, Xbox only, or Steam + Xbox (both pads; the Xbox pad gets only the "Xbox …" actions you bind).
 - Button modes (hold, double tap, turbo, toggle), shifts, layers, macros, response curves for the sticks and the gyro.
 - **Gyro mouse / joystick**: activation by a button or by touching a stick, real-world sensitivity with a 360° calibration, flick stick.
 - **Accelerometer**: tilt as a stick or as buttons, and motion gestures (jabs, jolts, shake).
@@ -29,6 +29,28 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 <td width="50%"><img src="docs/img/remapper_gyro.png" alt="Gyro and gyro mouse settings"><br><sub>Gyro and gyro mouse settings</sub></td>
 <td width="50%"><img src="docs/img/remapper_accel.png" alt="Accelerometer: tilt and motion gestures"><br><sub>Accelerometer: tilt and motion gestures</sub></td>
 </tr></table>
+
+## On the controller
+
+| Combination | What it does |
+|---|---|
+| **Steam + D-pad** ↑ → ↓ ← | profile 1–4 |
+| **Steam + Menu** | remapper on / off |
+| **Steam + View** | gyro mouse on / off |
+| **Steam + A** | 360° calibration (gyro mouse, flick stick) |
+| **Steam + X** (3 s) | gyro calibration |
+| **Steam + Y**, or **Steam** alone 7 s | power off |
+
+While Steam is held these buttons never reach the game. At power-on, hold the buttons and press **Steam**:
+
+| At power-on | What it does |
+|---|---|
+| **RB + A** | Puck mode |
+| **B + RB** / **B + LB** | Bluetooth: pair the Steam pad on the right / left slot (LED flashes blue) |
+| **X + RB** / **X + LB** | Bluetooth: pair that slot's Xbox pad, "Xbox Wireless Controller" (LED double-flashes green, 60 s; v51.20+) |
+| **Menu + View + LB + RB** (about 3 s) | factory reset: profiles, settings, calibrations, Puck and every Bluetooth pairing |
+
+**Bluetooth** keeps two slots (two computers). Pair the Steam pad first; with Pad output set to an Xbox mode, pair the slot's Xbox pad once (the chord above or **Pair Xbox pad** in the [Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)). Pairing it sets Pad output to Steam + Xbox if it was Steam Controller only. From then on it connects together with the Steam pad. Pairing a computer that is already on the other slot moves it to the new slot. Every feature is explained in the Remapper's **How it works** tab.
 
 ## Download and flash
 
@@ -45,7 +67,7 @@ If the controller does not start, put it in Valve's bootloader by hand: hold **V
 
 All the tools run in Chrome or Edge (WebHID) and open offline once you have visited them:
 
-- **[Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)**: profiles, bindings, gyro mouse and accelerometer settings, laid out like Steam Input's controller page.
+- **[Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)**: profiles, bindings, gyro mouse and accelerometer settings, Pad output and Xbox pad pairing, calibrations and controller settings, laid out like Steam Input's controller page. Its **How it works** tab explains every feature and button combination.
 - **[Report Meter](https://pablo89898991.github.io/sc26re-1khz/meter.html)**: report rate, jitter and fresh gyro samples, calibration, and the firmware flasher.
 - **[3D Overlay](https://pablo89898991.github.io/sc26re-1khz/overlay.html)**: a 3D controller that follows your hands, for recordings and streams (capture it in OBS with a chroma key).
 
