@@ -46,8 +46,8 @@ While Steam is held these buttons never reach the game. At power-on, hold the bu
 | At power-on | What it does |
 |---|---|
 | **RB + A** | Puck mode |
-| **B + RB** / **B + LB** | Bluetooth: pair the Steam pad on the right / left slot (LED flashes blue) |
-| **X + RB** / **X + LB** | Bluetooth: pair that slot's Xbox pad, "Xbox Wireless Controller" (LED double-flashes green, 60 s; v51.20+) |
+| **B + RB** / **B + LB** | Bluetooth on the right / left slot: let go at the first chime to connect; keep holding about 3 s, to the second chime, to pair the Steam pad (LED double-flashes blue) |
+| **X + RB** / **X + LB** | Bluetooth on the right / left slot: let go at the first chime to connect; keep holding about 3 s, to the second chime, to pair that slot's Xbox pad, "Xbox Wireless Controller" (LED double-flashes green, 60 s; v51.20+) |
 | **Menu + View + LB + RB** (about 3 s) | factory reset: profiles, settings, calibrations, Puck and every Bluetooth pairing |
 
 **Bluetooth** keeps two slots (two computers). Pair the Steam pad first; with Pad output set to an Xbox mode, pair the slot's Xbox pad once (the chord above or **Pair Xbox pad** in the [Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)). Pairing it sets Pad output to Steam + Xbox if it was Steam Controller only. From then on it connects together with the Steam pad. Pairing a computer that is already on the other slot moves it to the new slot. Every feature is explained in the Remapper's **How it works** tab.
