@@ -1,8 +1,12 @@
-## SC2 Overlay 1.5.9 for Windows and Linux
+## SC2 Overlay 1.5.10 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing.
 
-**New in 1.5.9: the remapper as in firmware v51.20**
+**New in 1.5.10: remapper texts for the Xbox pad on every link**
+- **Steam Input import, triggers and the Xbox stick:** the texts now say that Xbox outputs go to the Xbox pad over the USB cable, a Puck with the XInput option and Bluetooth with the Xbox pad paired (they said USB only), and to the Steam pad where there is none.
+- **Bluetooth pairing chords:** the How it works tab and the Pair Xbox pad button say to keep holding about 3 s, to the second chime, to pair (letting go at the first chime only connects).
+
+**From 1.5.9: the remapper as in firmware v51.20**
 - **Xbox pad over Bluetooth:** Pad output lists Bluetooth; a **Pair Xbox pad** button (over Bluetooth) opens the pairing of the slot's Xbox pad, "Xbox Wireless Controller" (needs firmware v51.20); the Output box says whether it runs, and the warnings know Bluetooth (a Pad output change works there at once).
 - **How it works** tab: every button combination at power-on (Xbox pad pairing with X + RB / LB included) and new sections **Bluetooth** and **Factory reset**.
 
@@ -74,8 +78,8 @@ A small Windows and Linux app for the **sc26re** firmware (Steam Controller 2026
 
 The Linux version was made by **Rhyn0_Rang3r**. Thank you!
 
-- **Ubuntu / Debian:** `SC2-Overlay-1.5.9.deb`. Install it with `sudo apt install ./SC2-Overlay-1.5.9.deb`, then unplug and replug the controller once. The package also installs the controller access rules (udev).
-- **Other distributions:** `SC2-Overlay-1.5.9.AppImage`. Make it executable and run it. On Ubuntu 24.04+ it may need `--no-sandbox`.
+- **Ubuntu / Debian:** `SC2-Overlay-1.5.10.deb`. Install it with `sudo apt install ./SC2-Overlay-1.5.10.deb`, then unplug and replug the controller once. The package also installs the controller access rules (udev).
+- **Other distributions:** `SC2-Overlay-1.5.10.AppImage`. Make it executable and run it. On Ubuntu 24.04+ it may need `--no-sandbox`.
 - **Wayland:** global hotkeys don't reach apps, so bind these commands to keys (the installer script does it for GNOME): `sc2-overlay --arrange`, `sc2-overlay --toggle`, `sc2-overlay --recenter`, `sc2-overlay --settings`.
 - **Arranging:** leave with the blue **Done arranging** button or a right-click.
 - **Building from source:** use `install-linux.sh` in the repository. Details are in `desktop/LINUX.md`.
