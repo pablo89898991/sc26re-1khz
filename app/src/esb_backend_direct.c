@@ -71,7 +71,7 @@ static uint32_t tx_hold_until;
  * keyboard payload: it never replaces one before the PC read it.
  */
 #ifndef ESB_PAD_FILL_GAP_US
-#define ESB_PAD_FILL_GAP_US 1000
+#define ESB_PAD_FILL_GAP_US 1500
 #endif
 static struct valve_esb_payload fill_payload;
 static struct valve_esb_payload ack_fill;
@@ -82,7 +82,7 @@ static bool ack_is_fill;
 static uint32_t last_fixed_cyc;
 /* at most one pad fill per ESB_PAD_FILL_MIN_US: the Puck has to keep the mouse at its rate */
 #ifndef ESB_PAD_FILL_MIN_US
-#define ESB_PAD_FILL_MIN_US 4000
+#define ESB_PAD_FILL_MIN_US 8000
 #endif
 static uint32_t last_fill_cyc;
 static volatile uint32_t end_events;
