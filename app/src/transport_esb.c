@@ -528,7 +528,20 @@ static void queue_latest_input(void)
 	 * payload (one slot per ms) and keeps only the newest, so a second keyboard
 	 * or mouse report here (a key press and its release, a key and a click)
 	 * would be lost */
-	for(uint8_t i = 0; valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U; ++i)
+	/*
+	 * Pad and mouse take turns (v51.21): while the gyro mouse moves, a movement report waits in
+	 * every pass, and the pad state (Steam Input's sticks, triggers, buttons) went out only in
+	 * the rare pass with none: ~160 pad reports/s next to a 500 Hz mouse with v51.20, ~13 with
+	 * v51.18 (Puck). After a payload with movement only, the next carries the pad; the movement
+	 * keeps merging into the waiting report and goes in the pass after, so none is lost. A click
+	 * or a key (state) never waits for the pad.
+	 */
+	static bool last_was_move;
+	const bool pad_turn = last_was_move && latest_input_valid && input_report_queue_count != 0U &&
+	                      !input_report_queue[input_report_queue_head].state;
+
+	for(uint8_t i = 0; !pad_turn && valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U;
+	    ++i)
 	{
 		const uint8_t queue_index = (input_report_queue_head + i) % ARRAY_SIZE(input_report_queue);
 		const struct esb_input_report_entry *entry = &input_report_queue[queue_index];
@@ -546,6 +559,7 @@ static void queue_latest_input(void)
 		queued_reports_included++;
 		payload.hold_after = entry->state ? 1U : 0U;
 	}
+	last_was_move = queued_reports_included != 0U && !payload.hold_after;
 	/*
 	 * The Puck turns every report in a payload into a USB report on the same
 	 * HID endpoint (mouse 0x40, keyboard 0x41 and pad 0x42 share one interface
