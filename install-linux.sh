@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SC2 Overlay: one-command installer for Ubuntu / Debian.
+# SC26RE-1kHz Companion: one-command installer for Ubuntu / Debian.
 #
 #   ./install-linux.sh              build the app and install it
 #   ./install-linux.sh -y           same, without asking questions
@@ -87,8 +87,8 @@ add_keys() {
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086
   edit_key_list add $ids
-  case "$ids" in *arrange*) set_key sc2-overlay-arrange "SC2 Overlay: arrange" "sc2-overlay --arrange" "<Control><Shift>F10" ;; esac
-  case "$ids" in *toggle*)  set_key sc2-overlay-toggle  "SC2 Overlay: show/hide" "sc2-overlay --toggle" "<Control><Shift>F9" ;; esac
+  case "$ids" in *arrange*) set_key sc2-overlay-arrange "SC26RE-1kHz Companion: arrange" "sc2-overlay --arrange" "<Control><Shift>F10" ;; esac
+  case "$ids" in *toggle*)  set_key sc2-overlay-toggle  "SC26RE-1kHz Companion: show/hide" "sc2-overlay --toggle" "<Control><Shift>F9" ;; esac
 }
 
 remove_keys() {
@@ -101,7 +101,7 @@ remove_keys() {
 
 # ---- uninstall ----
 if [ "$UNINSTALL" = 1 ]; then
-  say "Removing SC2 Overlay"
+  say "Removing SC26RE-1kHz Companion"
   pkill -f "$APP_DIR/sc2-overlay" 2>/dev/null || true
   if dpkg -s "$PKG" >/dev/null 2>&1; then sudo apt-get remove -y "$PKG"; else warn "the package is not installed"; fi
   if [ -f "$UDEV_RULES" ]; then sudo rm -f "$UDEV_RULES"; sudo udevadm control --reload-rules || true; fi
@@ -171,7 +171,7 @@ fi
 
 say "Installed"
 cat <<EOF
-Start it:        sc2-overlay           (or find "SC2 Overlay" in your app menu)
+Start it:        sc2-overlay           (or find "SC26RE-1kHz Companion" in your app menu)
 Settings:        tray icon > Remapper and overlay settings...
 Arrange mode:    Ctrl+Shift+F10, then drag and scroll to size; leave with the Done button, a right-click or F10 again
 Show/hide:       Ctrl+Shift+F9

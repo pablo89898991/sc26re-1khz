@@ -1,4 +1,4 @@
-// Remapper: "Download Steam Input" (a steam://controllerconfig/<game>/<id> link or the number). Inside SC2 Overlay
+// Remapper: "Download Steam Input" (a steam://controllerconfig/<game>/<id> link or the number). Inside SC26RE-1kHz Companion
 // through window.sc26reApp.steamConfig; in the browser through the app on 127.0.0.1:27150 (a stand-in here).
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
 const http = require('http'), fs = require('fs');
@@ -16,7 +16,7 @@ let bad = 0; const check = (n, c, i = '') => { if (!c) bad++; console.log((c ? '
     return { open: d.open, head: d.open ? d.querySelector('p.note b')?.textContent : '', status: document.getElementById('pstatus').textContent }; }, link);
   // 1. no app running: a clear message
   let r = await run('steam://controllerconfig/1286680/3843516937');
-  check('no app: says SC2 Overlay is needed', !r.open && /SC2 Overlay 1\.5 or newer/.test(r.status), r.status);
+  check('no app: says SC26RE-1kHz Companion is needed', !r.open && /SC26RE-1kHz Companion 1\.5 or newer/.test(r.status), r.status);
   // 2. not a link
   r = await run('hello'); check('not a link: says what to paste', !r.open && /steam:\/\/controllerconfig/.test(r.status), r.status);
   // 3. the app on 127.0.0.1:27150 (stand-in): the id from the link, the import dialog opens

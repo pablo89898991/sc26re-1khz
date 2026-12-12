@@ -1,7 +1,7 @@
 {
   "name": "sc26re-overlay",
-  "productName": "SC2 Overlay",
-  "version": "1.5.10",
+  "productName": "SC26RE-1kHz Companion",
+  "version": "1.6.0",
   "description": "Steam Controller 2026 (sc26re): see-through on-screen menus and 3D controller over games",
   "main": "main.js",
   "author": "sc26re",
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "io.github.pablo89898991.sc26re-overlay",
-    "productName": "SC2 Overlay",
+    "productName": "SC26RE-1kHz Companion",
     "files": [
       "main.js",
       "preload.js",
@@ -48,7 +48,7 @@
       "icon": "icon.png"
     },
     "portable": {
-      "artifactName": "SC2-Overlay-${version}.exe"
+      "artifactName": "SC26RE-1kHz-Companion-${version}.exe"
     },
     "directories": {
       "output": "dist"
@@ -61,9 +61,10 @@
       "icon": "build/icon.png",
       "category": "Utility",
       "maintainer": "sc26re <noreply@users.noreply.github.com>",
-      "synopsis": "Steam Controller 2026 overlay",
-      "artifactName": "SC2-Overlay-${version}.${ext}",
+      "synopsis": "SC26RE-1kHz Companion: Steam Controller 2026 overlay and tools",
+      "artifactName": "SC26RE-1kHz-Companion-${version}.${ext}",
       "desktop": {
+        "Name": "SC26RE-1kHz Companion",
         "Comment": "See-through on-screen menus and 3D controller over games",
         "Keywords": "steam;controller;overlay;"
       },

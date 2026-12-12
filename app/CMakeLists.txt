@@ -74,7 +74,7 @@ target_sources_ifdef(CONFIG_IBEX_RGBW_LED app PRIVATE src/rgbw_led.c)
 target_sources_ifdef(CONFIG_GPIO_GREENPAK app PRIVATE drivers/gpio/gpio_greenpak.c)
 target_sources_ifdef(CONFIG_BOARD_STEAM_CONTROLLER_IBEX app PRIVATE src/valve_nvs.c)
 
-# release name for update checks (the SC2 Overlay app): the newest docs/releases/vX.md
+# release name for update checks (the SC26RE-1kHz Companion app): the newest docs/releases/vX.md
 file(GLOB SC26RE_RELEASE_NOTES "${CMAKE_CURRENT_SOURCE_DIR}/../docs/releases/v*.md")
 set(SC26RE_RELEASE "v0")
 set(SC26RE_RELEASE_KEY 0)

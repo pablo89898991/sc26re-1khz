@@ -1,4 +1,4 @@
-# SC2 Overlay on Linux
+# SC26RE-1kHz Companion on Linux
 
 The same Electron app as the Windows build, with a Linux target. Tested on Ubuntu (GNOME, Wayland).
 
@@ -17,13 +17,13 @@ Then start it with `sc2-overlay` (or from the app menu) and replug the controlle
 ## By hand
 
     cd desktop
-    ./build-linux.sh                                   # makes dist/SC2-Overlay-<ver>.deb and .AppImage
-    sudo apt install ./dist/SC2-Overlay-*.deb          # the installer sets the sandbox and udev rules
+    ./build-linux.sh                                   # makes dist/SC26RE-1kHz-Companion-<ver>.deb and .AppImage
+    sudo apt install ./dist/SC26RE-1kHz-Companion-*.deb          # the installer sets the sandbox and udev rules
 
 Try it without packaging: `npm install && npm start -- --no-sandbox`.
 
-The product name is `SC2-Overlay` on Linux (no space): Chromium's sandbox launcher cannot start a program
-under a folder called `/opt/SC2 Overlay`.
+The app was called SC2 Overlay before 1.6; its internal product name stays `SC2-Overlay` on Linux (install folder `/opt/SC2-Overlay`, settings `~/.config/SC2-Overlay`, command `sc2-overlay`), so an update replaces the old install and keeps its settings and hotkeys. It has no space: Chromium's sandbox launcher cannot start a program
+under a folder called `/opt/SC26RE-1kHz Companion`.
 
 ## Hotkeys on Wayland
 

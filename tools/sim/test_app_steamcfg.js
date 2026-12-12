@@ -1,4 +1,4 @@
-// SC2 Overlay: the Steam Input layout download (steamConfig + the 127.0.0.1 server) with Steam stubbed
+// SC26RE-1kHz Companion: the Steam Input layout download (steamConfig + the 127.0.0.1 server) with Steam stubbed
 const fs=require('fs'); const src=fs.readFileSync(__dirname+'/../../desktop/main.js','utf8');
 const a=src.indexOf('const STEAMCFG_PORT'), b=src.indexOf('app.whenReady().then(() => {\n  protocol.handle');
 const vdfFile=fs.readdirSync('/mnt/user-data/uploads').find(f=>f.endsWith('.vdf')); const VDF=fs.readFileSync('/mnt/user-data/uploads/'+vdfFile,'utf8');

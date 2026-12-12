@@ -305,7 +305,7 @@
       <p>Stick touch (capsense), grip touch (gripsense), trackpad touch and trackpad clicks are bindable like buttons.</p>
       <h3>Profiles</h3>
       <p>4 profiles. Choose the active one with <b>Steam + D-pad</b> on the controller (up = 1, right = 2, down = 3, left = 4; the beep gets higher with the number), at the top of “Buttons &amp; profiles”, or with a “Switch to profile” action bound to any input. Export / Import saves a profile to a file.</p>
-      <p><b>Steam Input layouts</b>: Steam Input community layouts straight from Steam: paste the link (in Steam, right-click the layout → copy the link, <code>steam://controllerconfig/…</code>) or its number; “Load from Steam” opens the import, “Save .vdf” saves the file. It needs SC2 Overlay running on the computer, or the remapper opened from the app. “Import Steam Input” reads a Steam controller configuration (<code>.vdf</code> — Steam keeps yours in <code>Steam\steamapps\common\Steam Controller Configs\&lt;id&gt;\config\&lt;app&gt;\</code>). Each action set or action layer can go into one of the 4 profiles; mode shifts, long / double / start / release presses, toggle, turbo, delays, haptics, stick and trackpad modes, radial menus, mouse regions, triggers, LED and gyro settings come along. Layouts made for a game’s own Steam Input API use “game actions”: pick the key each one has in the game’s settings (keys the game itself names are filled in). Steam commands (screenshot, overlay, on-screen keyboard) are listed and skipped. “Export Steam Input” writes all 4 profiles as one <code>.vdf</code> for Steam (profiles used as layers become action layers); macros, mouse-move actions, gyro tilt and gyro mouse region have no Steam equivalent and are named when left out.</p>
+      <p><b>Steam Input layouts</b>: Steam Input community layouts straight from Steam: paste the link (in Steam, right-click the layout → copy the link, <code>steam://controllerconfig/…</code>) or its number; “Load from Steam” opens the import, “Save .vdf” saves the file. It needs SC26RE-1kHz Companion running on the computer, or the remapper opened from the app. “Import Steam Input” reads a Steam controller configuration (<code>.vdf</code> — Steam keeps yours in <code>Steam\steamapps\common\Steam Controller Configs\&lt;id&gt;\config\&lt;app&gt;\</code>). Each action set or action layer can go into one of the 4 profiles; mode shifts, long / double / start / release presses, toggle, turbo, delays, haptics, stick and trackpad modes, radial menus, mouse regions, triggers, LED and gyro settings come along. Layouts made for a game’s own Steam Input API use “game actions”: pick the key each one has in the game’s settings (keys the game itself names are filled in). Steam commands (screenshot, overlay, on-screen keyboard) are listed and skipped. “Export Steam Input” writes all 4 profiles as one <code>.vdf</code> for Steam (profiles used as layers become action layers); macros, mouse-move actions, gyro tilt and gyro mouse region have no Steam equivalent and are named when left out.</p>
       <h3>Gyro</h3>
       <p>Gyro settings, gyro as mouse (on/off: <b>Steam + View</b>) and gyro as a <b>joystick</b> (right or left stick, with dead zone, anti dead zone, full-deflection speed and response curve) are on the “Gyro &amp; gyro mouse” page, the same for every profile. The mouse also has a response curve and acceleration (off by default, so the real-world sensitivity stays 1:1).</p>
     </div>
@@ -1069,7 +1069,7 @@ async function read(path){ const d=ctl(); if(!d) throw new Error("connect first"
       if(!path.startsWith("sc26re/")) return data;
       empty=0; if(data[0]!==tag) throw new Error("reply for another request (Steam?)");
       return data.slice(1);
-    /* a random part in the wait: two windows on one controller (SC2 Overlay's 3D controller and the
+    /* a random part in the wait: two windows on one controller (SC26RE-1kHz Companion's 3D controller and the
      * remapper) that took each other's reply must not ask again in step */
     }catch(e){ last=e; await new Promise(s=>setTimeout(s,40+a*30+Math.random()*80)); } }
     throw last; }); }
@@ -1374,7 +1374,7 @@ $("#ovPip").onclick=async()=>{
   if(!("documentPictureInPicture" in window)){ $("#ovState").innerHTML='<span class="err">this browser cannot keep a window on top (needs Chrome / Edge 116+); use “Open as a page”</span>'; return; }
   if(ovPipWin){ ovPipWin.close(); return; }
   try{ const w=await documentPictureInPicture.requestWindow({width:+$("#ovW").value||520,height:+$("#ovH").value||420});
-    ovPipWin=w; w.document.title="SC2 overlay"; w.document.body.style.cssText="margin:0;height:100vh;overflow:hidden;background:#0d1320";
+    ovPipWin=w; w.document.title="SC26RE-1kHz Companion"; w.document.body.style.cssText="margin:0;height:100vh;overflow:hidden;background:#0d1320";
     ovFrame(w.document.body,"pip=1"); $("#ovPip").textContent="Close the window on top";
     w.addEventListener("pagehide",()=>{ ovPipWin=null; $("#ovPip").textContent="Open on top of the game"; ovShown(ovOn); });
     ovShown(ovOn);
@@ -1430,7 +1430,7 @@ function vPreview(){ if(!vImp) return null; const o=vOpts(); const im=new SteamV
   $("#vnotes").innerHTML=r.notes.length?r.notes.map(n=>`<li>${esc(n)}</li>`).join(""):"<li>everything maps</li>"; return {r,o}; }
 $("#vimport").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f) return; vdfImport(await f.text(), f.name); };
 /* Steam Input community layouts (steam://controllerconfig/<game>/<id>): Steam's file list cannot be
- * asked from a web page (no CORS), so SC2 Overlay asks it - inside the app, or for this page in
+ * asked from a web page (no CORS), so SC26RE-1kHz Companion asks it - inside the app, or for this page in
  * the browser on 127.0.0.1 while the app runs. The file itself is then imported as a .vdf file. */
 const STEAMCFG_PORT=27150;
 function steamCfgId(t){ t=String(t||"").trim(); let m=t.match(/controllerconfig\/\d+\/(\d{6,20})/)||t.match(/[?&]id=(\d{6,20})/)||t.match(/^(\d{6,20})$/); return m?m[1]:null; }
@@ -1438,7 +1438,7 @@ async function steamCfgFetch(id){
   if(window.sc26reApp&&window.sc26reApp.steamConfig) return await window.sc26reApp.steamConfig(id);
   let r;
   try{ r=await fetch(`http://127.0.0.1:${STEAMCFG_PORT}/steam-config?id=${id}`); }
-  catch(e){ throw new Error("downloading needs SC2 Overlay 1.5 or newer running on this computer (Steam does not let a web page ask for the file) — or open the remapper from the app's tray icon"); }
+  catch(e){ throw new Error("downloading needs SC26RE-1kHz Companion 1.5 or newer running on this computer (Steam does not let a web page ask for the file) — or open the remapper from the app's tray icon"); }
   const j=await r.json(); if(!r.ok||j.error) throw new Error(j.error||("HTTP "+r.status)); return j; }
 /* the last download, so "Save .vdf" after "Load from Steam" does not ask Steam again */
 let steamCfgLast=null;

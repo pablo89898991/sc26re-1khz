@@ -1,4 +1,4 @@
-// SC2 Overlay 1.4 two windows: ?part=model draws the 3D controller and reports its area, reads no menus;
+// SC26RE-1kHz Companion 1.4 two windows: ?part=model draws the 3D controller and reports its area, reads no menus;
 // ?part=menu draws no 3D, reads the menus and asks to be shown only while a menu is up.
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
 (async () => {

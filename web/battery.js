@@ -1,5 +1,5 @@
 /* Controller battery (firmware v51.4+: feature path sc26re/battery), shared by the report meter,
- * the remapper and the overlay (which hands it to the SC2 Overlay app's tray tooltip).
+ * the remapper and the overlay (which hands it to the SC26RE-1kHz Companion app's tray tooltip).
  * Payload: [0] 1 fresh / 2 stale / 0 none, [1] charge state, [2] level %, [3..4] mV,
  * [5..6] charge current mA, [7..8] temperature 0.1 C (int16), [9] charger type,
  * [10] charge done, [11] fuel gauge state. */

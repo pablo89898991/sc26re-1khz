@@ -1134,7 +1134,7 @@ $("#winTop").onclick = async () => {
   const part = $("#winPart").value, [w, h] = WIN[part];
   try {
     const win = await documentPictureInPicture.requestWindow({ width: w, height: h }); pipWin = win; goAway(part, 1);
-    win.document.title = "SC2 overlay"; win.document.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
+    win.document.title = "SC26RE-1kHz Companion"; win.document.body.style.cssText = "margin:0;height:100vh;overflow:hidden;background:transparent";
     const f = win.document.createElement("iframe"); f.src = partUrl(part); f.allow = "hid"; f.style.cssText = "border:0;width:100%;height:100%;display:block"; win.document.body.appendChild(f);
     $("#winTop").textContent = "Close on top";
     win.addEventListener("pagehide", () => { pipWin = null; goAway(part, -1); $("#winTop").textContent = "On top"; });

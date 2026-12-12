@@ -1,4 +1,4 @@
-// SC2 Overlay app update check: the overlay page (app mode) reads sc26re/version from the
+// SC26RE-1kHz Companion app update check: the overlay page (app mode) reads sc26re/version from the
 // controller and hands it to the app (window.sc26reApp.firmware). Needs sim_server.py and web on 8766.
 const { chromium } = require('/opt/npm-tools/node_modules/playwright');
 (async () => {

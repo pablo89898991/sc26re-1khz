@@ -1,5 +1,5 @@
 /*
- * Pair the controller with a Puck without Steam (report meter, remapper, SC2 Overlay).
+ * Pair the controller with a Puck without Steam (report meter, remapper, SC26RE-1kHz Companion).
  *
  * A Puck pairing is one random 8-byte id stored on both sides, the same records Steam writes:
  *   Puck, one of its 4 controller slots (command 0xA2 on report 2):  [proteus_uuid 4][ibex_uuid 4][controller serial 16]
@@ -93,7 +93,7 @@
    */
   async function pair(padSlot, ui) {
     const log = ui.log;
-    if (!navigator.hid) throw new Error("this browser has no WebHID (use Chrome or Edge, or SC2 Overlay)");
+    if (!navigator.hid) throw new Error("this browser has no WebHID (use Chrome or Edge, or SC26RE-1kHz Companion)");
     const devs = await devices(log);
     const pad = await findPad(devs);
     if (!pad) throw new Error("no controller on the cable: connect it with the USB cable (it may be off: then switch it on)");
@@ -158,7 +158,7 @@
   function mount(el) {
     el.innerHTML = `
       <div class="note">Pairs the controller with a Puck <b>without Steam</b>: the controller on the USB cable and the Puck
-      connected to this computer. Close Steam and SC2 Overlay's other windows first. Afterwards the controller restarts in
+      connected to this computer. Close Steam and SC26RE-1kHz Companion's other windows first. Afterwards the controller restarts in
       Puck mode; unplug the cable and it connects. Steam sees this pairing as its own.</div>
       <div style="margin:8px 0">Controller slot:
         <label><input type="radio" name="ppSlot" value="0" checked> 1 (switch on with <b>A + RB</b>)</label>

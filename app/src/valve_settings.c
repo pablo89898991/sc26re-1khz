@@ -942,7 +942,7 @@ bool valve_settings_read(const char *path, uint8_t *buf, size_t capacity, size_t
 #endif /* CONFIG_SC26RE_DIAG */
 	if(strcmp(path, "sc26re/battery") == 0 && capacity >= 12)
 	{
-		/* battery for the report meter / remapper / SC2 Overlay: [0] 1 = fresh, 2 = stale,
+		/* battery for the report meter / remapper / SC26RE-1kHz Companion: [0] 1 = fresh, 2 = stale,
 		 * 0 = none, [1] charge state (1 discharging, 2 charging, 3 checking the charger,
 		 * 4 full), [2] level %, [3..4] battery mV, [5..6] charge current mA,
 		 * [7..8] temperature in 0.1 C (int16), [9] charger type, [10] charge done,

@@ -1,4 +1,4 @@
-// SC2 overlay for Windows and Linux: the overlay page (web/overlay.html) in a see-through window over the
+// SC26RE-1kHz Companion for Windows and Linux: the overlay page (web/overlay.html) in a see-through window over the
 // whole screen, always on top and letting every click through to the game. The tray icon
 // arranges it, opens the remapper (its Overlay tab sets the overlay up live), picks the screen.
 const { app, BrowserWindow, Tray, Menu, screen, session, protocol, net, globalShortcut, ipcMain, nativeImage, shell, Notification } = require("electron");
@@ -9,6 +9,10 @@ const { pathToFileURL } = require("url");
 const WEB = app.isPackaged ? path.join(process.resourcesPath, "web") : path.join(__dirname, "..", "web");
 const ORIGIN = "app://local";
 const ICON = path.join(__dirname, "icon.png");
+/* 1.6: the app is called SC26RE-1kHz Companion (was SC2 Overlay). Its settings, the overlay layout and the
+ * remapper pages' storage stay in the old folder (Windows: %APPDATA%\SC2 Overlay; on Linux the internal
+ * product name is still SC2-Overlay, so ~/.config/SC2-Overlay is kept as it is) */
+if (process.platform !== "linux") app.setPath("userData", path.join(app.getPath("appData"), "SC2 Overlay"));
 const CONF = path.join(app.getPath("userData"), "app.json");
 const VALVE = 0x28de;
 const KEY_ARRANGE = "CommandOrControl+Shift+F10";
@@ -48,7 +52,7 @@ function setAutostart(on) {
     if (!on) { fs.rmSync(AUTOSTART, { force: true }); return; }
     fs.mkdirSync(path.dirname(AUTOSTART), { recursive: true });
     const exe = (process.env.APPIMAGE || process.execPath).replace(/"/g, '\\"');
-    fs.writeFileSync(AUTOSTART, ["[Desktop Entry]", "Type=Application", "Name=SC2 Overlay", "Comment=Steam Controller 2026 overlay",
+    fs.writeFileSync(AUTOSTART, ["[Desktop Entry]", "Type=Application", "Name=SC26RE-1kHz Companion", "Comment=Steam Controller 2026 overlay",
       `Exec="${exe}"`, "X-GNOME-Autostart-enabled=true", ""].join("\n"));
   } catch (e) { console.warn("autostart:", e.message); }
 }
@@ -202,7 +206,7 @@ function announce() {
   if (!conf.updates) return;
   const mine = verOf("v" + appVer());
   if (upd.app && verCmp(verOf(upd.app.tag), mine) > 0)
-    tell("app " + upd.app.tag, "SC2 Overlay update", `Version ${upd.app.tag.replace("overlay-v", "")} is out (you have ${appVer()}). Click to open the download page.`, upd.app.url);
+    tell("app " + upd.app.tag, "SC26RE-1kHz Companion update", `Version ${upd.app.tag.replace("overlay-v", "")} is out (you have ${appVer()}). Click to open the download page.`, upd.app.url);
   /* the firmware: only once the overlay has read the controller's version (undefined = no controller yet) */
   if (upd.fw && upd.fwHave !== undefined) {
     const have = verOf(upd.fwHave);
@@ -212,7 +216,7 @@ function announce() {
 }
 async function checkUpdates(manual) {
   try {
-    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "SC2-Overlay" } });
+    const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "SC26RE-1kHz-Companion" } });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const list = (await r.json()).filter(x => !x.draft && !x.prerelease);
     const best = re => list.filter(x => re.test(x.tag_name) && verOf(x.tag_name))
@@ -222,14 +226,14 @@ async function checkUpdates(manual) {
   announce(); buildTray();
   if (manual) {
     const items = updateItems().length - 1; /* the "Updates" submenu is always there */
-    if (upd.error) notify("SC2 Overlay", "Could not check for updates: " + upd.error, RELEASES);
-    else if (!items) notify("SC2 Overlay", "Everything is up to date" + (upd.fwHave === undefined ? " (connect the controller to check its firmware too)." : "."), null);
+    if (upd.error) notify("SC26RE-1kHz Companion", "Could not check for updates: " + upd.error, RELEASES);
+    else if (!items) notify("SC26RE-1kHz Companion", "Everything is up to date" + (upd.fwHave === undefined ? " (connect the controller to check its firmware too)." : "."), null);
   }
 }
 function updateItems() {
   const items = [], mine = verOf("v" + appVer());
   if (upd.app && verCmp(verOf(upd.app.tag), mine) > 0)
-    items.push({ label: `SC2 Overlay ${upd.app.tag.replace("overlay-v", "")} available…`, click: () => shell.openExternal(upd.app.url) });
+    items.push({ label: `SC26RE-1kHz Companion ${upd.app.tag.replace("overlay-v", "")} available…`, click: () => shell.openExternal(upd.app.url) });
   if (upd.fw && upd.fwHave !== undefined && (!verOf(upd.fwHave) || verCmp(verOf(upd.fw.tag), verOf(upd.fwHave)) > 0))
     items.push({ label: `Firmware ${upd.fw.tag} available…`, click: () => shell.openExternal(upd.fw.url) });
   items.push({ label: "Updates", submenu: [
@@ -248,7 +252,7 @@ function buildTray() {
   if (!tray) return;
   const displays = screen.getAllDisplays(), cur = pickDisplay();
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "SC2 overlay", enabled: false },
+    { label: "SC26RE-1kHz Companion", enabled: false },
     { type: "separator" },
     { label: editing ? "Done arranging" : "Arrange the overlay…", accelerator: KEY_ARRANGE, click: toggleArrange },
     ...PAGES.map(([f, label]) => ({ label, click: () => openPage(f) })),
@@ -265,7 +269,7 @@ function buildTray() {
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]));
-  tray.setToolTip("SC2 overlay" + (editing ? " (arranging)" : "") + (batt ? "\n" + batt.text : ""));
+  tray.setToolTip("SC26RE-1kHz Companion" + (editing ? " (arranging)" : "") + (batt ? "\n" + batt.text : ""));
 }
 
 /* Command line, for a desktop shortcut or a key binding where global hotkeys are not available (Wayland):
@@ -293,7 +297,7 @@ async function steamConfig(id) {
   if (!/^\d{6,20}$/.test(id)) throw new Error("not a layout number");
   const body = new URLSearchParams({ itemcount: "1", "publishedfileids[0]": id }).toString();
   const r = await net.fetch("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/",
-    { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "SC2-Overlay" } });
+    { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "SC26RE-1kHz-Companion" } });
   if (!r.ok) throw new Error("Steam answered " + r.status);
   const d = (((await r.json()) || {}).response || {}).publishedfiledetails || [];
   const f = d[0];
@@ -302,7 +306,7 @@ async function steamConfig(id) {
   const u = new URL(f.file_url || "about:blank");
   if (u.protocol !== "https:" || !/(^|\.)steamusercontent\.com$/.test(u.hostname)) throw new Error("unexpected file address");
   if (Number(f.file_size) > 2 * 1024 * 1024) throw new Error("the layout file is too big");
-  const v = await net.fetch(u.toString(), { headers: { "User-Agent": "SC2-Overlay" } });
+  const v = await net.fetch(u.toString(), { headers: { "User-Agent": "SC26RE-1kHz-Companion" } });
   if (!v.ok) throw new Error("download failed: " + v.status);
   const vdf = await v.text();
   if (vdf.length > 2 * 1024 * 1024 || !/"controller_mappings"/.test(vdf)) throw new Error("not a Steam Input layout file");
