@@ -528,7 +528,23 @@ static void queue_latest_input(void)
 	 * payload (one slot per ms) and keeps only the newest, so a second keyboard
 	 * or mouse report here (a key press and its release, a key and a click)
 	 * would be lost */
-	for(uint8_t i = 0; valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U; ++i)
+	/*
+	 * The pad's deadline (v51.21): while the gyro mouse moves, a movement report waits in almost
+	 * every pass, and the pad state (Steam Input's sticks, triggers, buttons) went out only in a
+	 * pass that happened to have none: ~160 pad reports/s on average next to a 500 Hz mouse, but
+	 * with gaps of 17 ms and more, felt as lag. Now the mouse keeps every other slot, and when the
+	 * pad has not gone out for PAD_DEADLINE_MS this payload carries it; the movement keeps
+	 * merging into the waiting report and goes in the next one (nothing lost). A click or a key
+	 * (state) never waits.
+	 */
+#define PAD_DEADLINE_MS 6U
+	static uint32_t pad_sent_ms;
+	const uint32_t now_ms = k_uptime_get_32();
+	const bool pad_due = latest_input_valid && input_report_queue_count != 0U &&
+	                     !input_report_queue[input_report_queue_head].state && now_ms - pad_sent_ms >= PAD_DEADLINE_MS;
+
+	for(uint8_t i = 0; !pad_due && valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U;
+	    ++i)
 	{
 		const uint8_t queue_index = (input_report_queue_head + i) % ARRAY_SIZE(input_report_queue);
 		const struct esb_input_report_entry *entry = &input_report_queue[queue_index];
@@ -558,6 +574,7 @@ static void queue_latest_input(void)
 	if(queued_reports_included == 0 && latest_input_valid &&
 	   payload.length + latest_input_42.length - 1 <= ESB_MAX_PAYLOAD_SIZE)
 	{
+		pad_sent_ms = now_ms;
 		memcpy(&payload.data[payload.length], &latest_input_42.data[1], latest_input_42.length - 1);
 		payload.length += latest_input_42.length - 1;
 		payload.kind = 2U;
