@@ -286,7 +286,7 @@
       }
       if (ctx.game) this.note(`${ctx.game} game action binding(s) skipped: they belong to the Steam Input API of that game (Steam alone knows the key behind them)`);
       for (const u of Object.keys(ctx.unsupported)) this.note("skipped: " + u);
-      if (ctx.usesPad && this.opts.padXbox) this.note("gamepad outputs go to the Xbox 360 pad over USB with Pad output “Steam + Xbox 360” or “Xbox 360 only”; over Bluetooth, the Puck or USB with the Steam pad only they go to the Steam controller pad (same buttons, sticks, triggers)");
+      if (ctx.usesPad && this.opts.padXbox) this.note("gamepad outputs go to the Xbox pad with Pad output “Steam + Xbox 360” or “Xbox 360 only” where the link has one (USB cable, a Puck with the XInput option, Bluetooth with the Xbox pad paired); otherwise, and with Pad output “Steam Controller”, they go to the Steam controller pad (same buttons, sticks, triggers)");
       return b;
     }
     applyGroup(ctx, src, g, shiftG) {

@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-12b</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-12c</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -222,7 +222,7 @@
           <p class="note cardnote" id="cStStatus"></p>
           <div id="cStCal"></div></div>
         <div class="card"><h3>Triggers</h3>
-      <p><b>Soft pull</b> fires when the trigger passes the point you choose, <b>full pull</b> is the click at the end. <b>Trigger mode</b> (per trigger, per profile): <b>Simple threshold</b> — both independent; <b>Hair trigger</b> — soft fires on any further pull and stops on any release (fast semi-auto); <b>Hip fire</b> — a quick pull to the click fires only full (shoot from the hip), a slow pull fires soft (aim) and then full too; <b>Hip fire exclusive</b> — the same but soft and full never together. The hip fire window sets what counts as quick. <b>Analog start / end</b> trims the range Steam sees. Binding the soft pull takes the analog trigger away from Steam. <b>Xbox LT / RT (whole trigger, analog)</b> on the soft pull sends the whole trigger to the Xbox pad (every bit of travel, analog start / end applied, not only past the soft point); on any other input it is a full pull while held. Needs Pad output “Steam + Xbox” or “Xbox only” (cable).</p>
+      <p><b>Soft pull</b> fires when the trigger passes the point you choose, <b>full pull</b> is the click at the end. <b>Trigger mode</b> (per trigger, per profile): <b>Simple threshold</b> — both independent; <b>Hair trigger</b> — soft fires on any further pull and stops on any release (fast semi-auto); <b>Hip fire</b> — a quick pull to the click fires only full (shoot from the hip), a slow pull fires soft (aim) and then full too; <b>Hip fire exclusive</b> — the same but soft and full never together. The hip fire window sets what counts as quick. <b>Analog start / end</b> trims the range Steam sees. Binding the soft pull takes the analog trigger away from Steam. <b>Xbox LT / RT (whole trigger, analog)</b> on the soft pull sends the whole trigger to the Xbox pad (every bit of travel, analog start / end applied, not only past the soft point); on any other input it is a full pull while held. Needs Pad output “Steam + Xbox” or “Xbox only” (USB cable, a Puck with the XInput option, or Bluetooth with the Xbox pad paired).</p>
           <div class="tools"><button class="primary" id="cTrStart">Full range: start</button><button id="cTrNext" disabled>Next</button><button id="cTrZero" class="ghost">Zero (released)</button></div>
           <p class="note cardnote" id="cTrStatus"></p></div>
         <div class="card"><h3>Gyro mouse — 360° (real-world sensitivity)</h3>
@@ -298,7 +298,7 @@
       <h3>Outer ring</h3>
       <p>Sticks and trackpads have an outer ring: its binding fires while the stick / finger is beyond the radius you set (or inside it, with invert) — e.g. sprint when the stick is pushed all the way.</p>
       <h3>Triggers</h3>
-      <p><b>Soft pull</b> fires when the trigger passes the point you choose (1–100 %), <b>full pull</b> is the click at the end. Binding the soft pull takes the analog trigger away from Steam. <b>Xbox LT / RT (whole trigger, analog)</b> on the soft pull sends the whole trigger to the Xbox pad (every bit of travel, analog start / end applied, not only past the soft point); on any other input it is a full pull while held. Needs Pad output “Steam + Xbox” or “Xbox only” (cable).</p>
+      <p><b>Soft pull</b> fires when the trigger passes the point you choose (1–100 %), <b>full pull</b> is the click at the end. Binding the soft pull takes the analog trigger away from Steam. <b>Xbox LT / RT (whole trigger, analog)</b> on the soft pull sends the whole trigger to the Xbox pad (every bit of travel, analog start / end applied, not only past the soft point); on any other input it is a full pull while held. Needs Pad output “Steam + Xbox” or “Xbox only” (USB cable, a Puck with the XInput option, or Bluetooth with the Xbox pad paired).</p>
       <h3>Haptics</h3>
       <p>Every binding has its own haptics (off / tick / click / strong) played on that side’s trackpad actuator when it fires — with turbo on every repeat (firmware v51 test 46+). With firmware v51.18 test 2+ a binding also chooses <b>when</b> (pressed, let go or both), <b>where</b> (as the input, left / right / both trackpads, the grips or everywhere) and a level of their own for the <b>long</b> and the <b>double / release press</b>. Every stick and trackpad mode, the triggers, the D-pad and the gyro tilt / region have <b>mode haptics</b> of their own in their settings (zones, steps, swipes, the edge, the flick, soft and full pull …), off unless set, and where they play. Gyro mouse haptics are on the gyro page.</p>
       <h3>Touch sensors</h3>
@@ -803,7 +803,7 @@ function editor(){
       if(av===1&&[1,2,5,9,10,11].includes(m)) h+=`<p class="note wrap">The click chooses here: the pad’s own “Click” binding does nothing while this mode is on.</p>`;
       if(av===16) h+=pct("press",P(16)||30,1,100,"Pressure","how hard you must press (light touch ≈ 5 %, click ≈ 60–80 %)");
     }
-    if(m===12){ const sd=(an==="ls"||an==="lp")?0:1; h+=`<div class="row2"><label>Drives</label><select id="aoth"><option value="0">the Xbox pad’s ${sd?"right":"left"} stick</option><option value="4">the Xbox pad’s ${sd?"left":"right"} stick</option></select><small>needs Pad output “Steam + Xbox” or “Xbox only” (cable); Steam does not get it</small></div>`; }
+    if(m===12){ const sd=(an==="ls"||an==="lp")?0:1; h+=`<div class="row2"><label>Drives</label><select id="aoth"><option value="0">the Xbox pad’s ${sd?"right":"left"} stick</option><option value="4">the Xbox pad’s ${sd?"left":"right"} stick</option></select><small>needs Pad output “Steam + Xbox” or “Xbox only” (USB, Puck with XInput, Bluetooth with the Xbox pad); Steam does not get it</small></div>`; }
     if(!pad&&(m===0||m===12)){
       h+=pct("dzi",P(2),0,90,"Inner dead zone",m===12?"":"0 = Steam’s own");
       h+=pct("dzo",P(4),0,50,"Outer dead zone","full deflection is reached this much earlier");
@@ -1156,7 +1156,7 @@ async function refreshState(){
   updXbPair();
   updXbWarn();
 }
-/* the profile sends to the Xbox pad, which needs Pad output Steam + Xbox / Xbox only and the cable */
+/* the profile sends to the Xbox pad, which needs Pad output Steam + Xbox / Xbox only and a link that has one (cable, Puck with XInput, Bluetooth Xbox pad) */
 let padOutNow=null, padOutBoot=null, linkNow=null; let puckXi=null;
 function usesXbox(b){
   for(let s=0;s<66+46+4;s++){ const o=(s<66?488+s*14:s<112?1412+(s-66)*14:SCLICK+(s-112)*14)+1; for(let k=0;k<12;k++){ const a=b[o+k]; if((a>=0xA0&&a<0xBE)||a===0xDA||a===0xDB) return true; } }
@@ -1465,7 +1465,7 @@ async function vdfImport(text, fname){
     let h=`<p class="note" style="margin:0 0 8px"><b>${esc(vName)}</b> · made for <code>${esc(ct)}</code>${ct!=="controller_triton"?" (another controller: buttons it lacks are skipped, the rest map by name)":""}</p>`;
     h+=`<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center">`;
     for(let k=0;k<4;k++) h+=`<label>Profile ${k+1}</label><select id="vs${k}"><option value="">— keep the current profile ${k+1} —</option>${lst.map(x=>`<option value="${x.id}"${def[k]===x.id?" selected":""}>${esc(x.title)}${x.layer?" (layer of "+esc((lst.find(y=>y.name===x.parent)||{title:x.parent}).title)+")":" (action set)"}</option>`).join("")}</select>`;
-    h+=`</div><label class="note" style="display:block;margin:8px 0"><input type="checkbox" id="vxb" checked> gamepad buttons, sticks and triggers: the Xbox 360 pad over USB, the Steam controller pad over Bluetooth / the Puck (automatic) — untick: always the Steam controller pad</label>`;
+    h+=`</div><label class="note" style="display:block;margin:8px 0"><input type="checkbox" id="vxb" checked> gamepad buttons, sticks and triggers: the Xbox pad where there is one (the Xbox pad over the USB cable, a Puck with the XInput option or Bluetooth with the Xbox pad paired), otherwise the Steam controller pad (automatic) — untick: always the Steam controller pad</label>`;
     if(ga.length){ h+=`<details${ga.some(a=>!a.def)?" open":""}><summary><b>Game actions</b> (${ga.length}) — this layout uses the game’s Steam Input API actions; pick the key each one is bound to in the game’s own settings, or leave “skip”</summary><div id="vgame" style="max-height:240px;overflow:auto;display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin-top:6px">`;
       for(const a of ga) h+=`<span title="${esc(a.name)}">${esc(a.title)}</span><select data-a="${esc(a.name)}">${vKeyOptions(a.def)}</select>`;
       h+=`</div></details>`; }

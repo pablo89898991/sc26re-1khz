@@ -1,7 +1,7 @@
 /* Offline: every page and file of the tools is kept by the browser after the first visit.
  * Online the newest version is fetched first (so an update shows at once) and stored; offline the
  * stored copy is used. Nothing here talks to anything but this site. */
-const CACHE = "sc26re-tools-v45";
+const CACHE = "sc26re-tools-v46";
 const CORE = ["./", "index.html", "remap.html", "meter.html", "overlay.html", "patcher.html", "fwtest.html", "hwtest.html",
   "hidfeat.js", "actnames.js", "overlay_settings.js", "vdf.js", "stickcal.js", "battery.js", "puckpair.js", "manifest.webmanifest", "icon-192.png", "icon-512.png",
   "vendor/three/build/three.module.min.js", "vendor/three/examples/jsm/loaders/GLTFLoader.js",
