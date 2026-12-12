@@ -96,6 +96,7 @@ int valve_esb_backend_write_latest_payload(const struct valve_esb_payload *paylo
 /* diagnostics: ACKs to the Puck since power-on: [0] frames with an ACK, [1] empty, [2] the same
  * payload again (the Puck missed it), [3] mouse / keyboard, [4] pad, [5] other */
 extern volatile uint32_t esb_ack_count[6];
+extern volatile uint32_t esb_time[5];
 /* queued ACK payloads that must not be replaced (feature replies, lizard/mouse reports) */
 uint8_t valve_esb_backend_fixed_pending(void);
 int valve_esb_backend_read_rx_payload(struct valve_esb_payload *payload);

@@ -1511,12 +1511,32 @@ int transport_esb_send(const struct controller_report *report)
 			dbg_report.accel_y = r[3];
 			dbg_report.accel_z = r[4];
 			dbg_report.gyro_x = r[1];
-			dbg_report.gyro_y = r[2];
-			dbg_report.gyro_z = r[5];
-			dbg_report.gyro_quat_w = w;
-			dbg_report.gyro_quat_x = y;
-			dbg_report.gyro_quat_y = z;
-			dbg_report.gyro_quat_z = (int16_t)MIN(tx_full_drops, 32767U);
+			/* gyro: ISR time, of it waiting for DISABLED, event thread time (10 us per second);
+			 * quaternion: event thread wake-ups, frames received there, pad reports built,
+			 * longest ISR (us) */
+			static uint32_t t0[5];
+			static int16_t tr[5];
+			static uint32_t tw;
+
+			if(tw != win_start)
+			{
+				tw = win_start;
+				for(int i = 0; i < 5; i++)
+				{
+					uint32_t v = esb_time[i];
+
+					tr[i] = (int16_t)MIN((i == 3 ? v : v - t0[i]) / (i < 3 ? 10U : 1U), 32767U);
+					t0[i] = v;
+				}
+				esb_time[3] = 0U;
+			}
+			dbg_report.gyro_y = tr[0];
+			dbg_report.gyro_z = tr[1];
+			dbg_report.gyro_quat_w = tr[2];
+			dbg_report.gyro_quat_x = tr[4];
+			dbg_report.gyro_quat_y = w;
+			dbg_report.gyro_quat_z = y;
+			ARG_UNUSED(z);
 			ARG_UNUSED(x);
 		}
 	}

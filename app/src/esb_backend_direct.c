@@ -73,6 +73,20 @@ static atomic_t pending_rx_received_events;
 static bool event_thread_started;
 static struct onoff_manager *hfclk_manager;
 volatile uint32_t esb_ack_count[6];
+/* diagnostics: radio ISR time, of it spent waiting for DISABLED, event thread time (us sums),
+ * the longest ISR (us), event thread wake-ups */
+volatile uint32_t esb_time[5];
+#define ESB_CYC() (*(volatile uint32_t *)0xE0001004u)
+static inline void esb_dwt_on(void)
+{
+	volatile uint32_t *demcr = (volatile uint32_t *)0xE000EDFCu, *ctrl = (volatile uint32_t *)0xE0001000u;
+
+	if((*demcr & (1U << 24)) == 0U || (*ctrl & 1U) == 0U)
+	{
+		*demcr |= 1U << 24;
+		*ctrl |= 1U;
+	}
+}
 
 static uint8_t bitrev8(uint8_t value)
 {
@@ -82,7 +96,17 @@ static uint8_t bitrev8(uint8_t value)
 	return value;
 }
 
+static int wait_disabled_inner(void);
 static int wait_disabled(void)
+{
+	uint32_t c0 = ESB_CYC();
+	int r = wait_disabled_inner();
+
+	esb_time[1] += (ESB_CYC() - c0) / 64U;
+	return r;
+}
+
+static int wait_disabled_inner(void)
 {
 	uint32_t start = k_cycle_get_32();
 	uint32_t timeout = k_us_to_cyc_ceil32(RADIO_DISABLED_TIMEOUT_US);
@@ -172,6 +196,9 @@ static void event_thread_entry(void *p1, void *p2, void *p3)
 	for(;;)
 	{
 		k_sem_take(&event_sem, K_FOREVER);
+		uint32_t ev0 = ESB_CYC();
+
+		esb_time[4]++;
 
 		while(atomic_get(&pending_tx_success_events) > 0)
 		{
@@ -183,6 +210,7 @@ static void event_thread_entry(void *p1, void *p2, void *p3)
 			atomic_dec(&pending_rx_received_events);
 			emit_event(VALVE_ESB_EVENT_RX_RECEIVED);
 		}
+		esb_time[2] += (ESB_CYC() - ev0) / 64U;
 	}
 }
 
@@ -326,7 +354,22 @@ static void start_tx_payload(const struct valve_esb_payload *payload)
 	nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_TXEN);
 }
 
+static void radio_isr_inner(const void *arg);
 static void radio_isr(const void *arg)
+{
+	uint32_t c0 = ESB_CYC();
+	uint32_t us;
+
+	radio_isr_inner(arg);
+	us = (ESB_CYC() - c0) / 64U;
+	esb_time[0] += us;
+	if(us > esb_time[3])
+	{
+		esb_time[3] = us;
+	}
+}
+
+static void radio_isr_inner(const void *arg)
 {
 	struct valve_esb_payload ack_payload = { 0 };
 	uint8_t rx_s1;
@@ -474,6 +517,7 @@ int valve_esb_backend_init(const struct valve_esb_backend_config *config)
 	atomic_set(&pending_tx_success_events, 0);
 	atomic_set(&pending_rx_received_events, 0);
 	backend_event_handler = config->event_handler;
+	esb_dwt_on();
 	IRQ_CONNECT(RADIO_IRQn, 1, radio_isr, NULL, 0);
 	irq_enable(RADIO_IRQn);
 	nrf_radio_int_enable(NRF_RADIO, NRF_RADIO_INT_END_MASK);
