@@ -80,6 +80,11 @@ static uint32_t fill_sent_seq;
 static uint32_t ack_fill_seq;
 static bool ack_is_fill;
 static uint32_t last_fixed_cyc;
+/* at most one pad fill per ESB_PAD_FILL_MIN_US: the Puck has to keep the mouse at its rate */
+#ifndef ESB_PAD_FILL_MIN_US
+#define ESB_PAD_FILL_MIN_US 4000
+#endif
+static uint32_t last_fill_cyc;
 static volatile uint32_t end_events;
 static volatile uint32_t crc_ok_events;
 static volatile uint32_t crc_bad_events;
@@ -302,8 +307,10 @@ static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 	if(tx_count == 0)
 	{
 		if(fill_seq != fill_sent_seq &&
-		   now - last_fixed_cyc >= (uint32_t)k_us_to_cyc_ceil32(ESB_PAD_FILL_GAP_US))
+		   now - last_fixed_cyc >= (uint32_t)k_us_to_cyc_ceil32(ESB_PAD_FILL_GAP_US) &&
+		   now - last_fill_cyc >= (uint32_t)k_us_to_cyc_ceil32(ESB_PAD_FILL_MIN_US))
 		{
+			last_fill_cyc = now;
 			*payload = fill_payload;
 			ack_fill_seq = fill_seq;
 			*fill = true;
