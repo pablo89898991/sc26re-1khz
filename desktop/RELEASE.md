@@ -1,8 +1,12 @@
-## SC2 Overlay 1.5.8 for Windows and Linux
+## SC2 Overlay 1.5.9 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing.
 
-**New in 1.5.8: the remapper as in firmware v51.19**
+**New in 1.5.9: the remapper as in firmware v51.20**
+- **Xbox pad over Bluetooth:** Pad output lists Bluetooth; a **Pair Xbox pad** button (over Bluetooth) opens the pairing of the slot's Xbox pad, "Xbox Wireless Controller" (needs firmware v51.20); the Output box says whether it runs, and the warnings know Bluetooth (a Pad output change works there at once).
+- **How it works** tab: every button combination at power-on (Xbox pad pairing with X + RB / LB included) and new sections **Bluetooth** and **Factory reset**.
+
+**From 1.5.8: the remapper as in firmware v51.19**
 - **Xbox 360 pad over the Puck:** the remapper's Pad output also feeds an Xbox 360 pad on a Puck flashed with the patcher's XInput option (needs firmware v51.19); the Pad output setting and the Puck line say whether the Puck's Xbox pad is running.
 
 **From 1.5.7: the remapper and the 3D controller as in firmware v51.18**
@@ -53,7 +57,7 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 
 **From 1.2: update notifications.** At start and every 6 hours the app checks this project's releases and tells you when a new **SC2 Overlay** or a new **firmware** is out (tray → *Updates*). Nothing is downloaded or installed by itself.
 
-Firmware for this app: **[sc26re v51.19](https://github.com/pablo89898991/sc26re-1khz/releases/tag/v51.19)**.
+Firmware for this app: **[sc26re v51.20](https://github.com/pablo89898991/sc26re-1khz/releases/tag/v51.20)**.
 
 A small Windows and Linux app for the **sc26re** firmware (Steam Controller 2026, v51.8 recommended):
 
@@ -70,8 +74,8 @@ A small Windows and Linux app for the **sc26re** firmware (Steam Controller 2026
 
 The Linux version was made by **Rhyn0_Rang3r**. Thank you!
 
-- **Ubuntu / Debian:** `SC2-Overlay-1.5.8.deb`. Install it with `sudo apt install ./SC2-Overlay-1.5.8.deb`, then unplug and replug the controller once. The package also installs the controller access rules (udev).
-- **Other distributions:** `SC2-Overlay-1.5.8.AppImage`. Make it executable and run it. On Ubuntu 24.04+ it may need `--no-sandbox`.
+- **Ubuntu / Debian:** `SC2-Overlay-1.5.9.deb`. Install it with `sudo apt install ./SC2-Overlay-1.5.9.deb`, then unplug and replug the controller once. The package also installs the controller access rules (udev).
+- **Other distributions:** `SC2-Overlay-1.5.9.AppImage`. Make it executable and run it. On Ubuntu 24.04+ it may need `--no-sandbox`.
 - **Wayland:** global hotkeys don't reach apps, so bind these commands to keys (the installer script does it for GNOME): `sc2-overlay --arrange`, `sc2-overlay --toggle`, `sc2-overlay --recenter`, `sc2-overlay --settings`.
 - **Arranging:** leave with the blue **Done arranging** button or a right-click.
 - **Building from source:** use `install-linux.sh` in the repository. Details are in `desktop/LINUX.md`.
