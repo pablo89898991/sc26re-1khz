@@ -93,6 +93,9 @@ int valve_esb_backend_write_payload(const struct valve_esb_payload *payload);
 int valve_esb_backend_write_latest_payload(const struct valve_esb_payload *payload);
 /* queued ACK payloads that must not be replaced (feature replies, lizard/mouse reports) */
 uint8_t valve_esb_backend_fixed_pending(void);
+/* the latest pad state, for an ACK that would otherwise go empty (sent once) */
+void valve_esb_backend_set_fill_payload(const struct valve_esb_payload *payload);
+void valve_esb_backend_clear_fill_payload(void);
 int valve_esb_backend_read_rx_payload(struct valve_esb_payload *payload);
 void valve_esb_backend_disable(void);
 int valve_esb_backend_get_debug(struct valve_esb_backend_debug *debug);

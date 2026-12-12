@@ -278,6 +278,7 @@ static void refresh_pairing_bond(void)
 	if(changed && atomic_get(&esb_started) != 0)
 	{
 		atomic_set(&bond_change_pending, 1);
+		valve_esb_backend_clear_fill_payload();
 		k_work_reschedule(&bond_change_work, K_MSEC(ESB_BOND_CHANGE_DEFER_MS));
 	}
 }
@@ -402,6 +403,7 @@ static int switch_channel(uint8_t channel)
 	}
 
 	atomic_clear(&session_connected);
+	valve_esb_backend_clear_fill_payload();
 	atomic_inc(&session_generation);
 	pending_session_clear();
 	reset_channel_map(ESB_DISCOVERY_CHANNEL);
@@ -593,7 +595,23 @@ static void queue_latest_input(void)
 			}
 		}
 	}
+	/* pad fill (v51.21): this payload carries a mouse/keyboard report, so the pad
+	 * state is handed to the radio for the next ACK that would go empty */
+	struct valve_esb_payload fill = { .length = 0 };
+
+	if(queued_reports_included != 0U && latest_input_valid &&
+	   1U + latest_input_42.length - 1U <= ESB_MAX_PAYLOAD_SIZE)
+	{
+		fill.length = 1U;
+		fill.data[0] = ESB_CONTROLLER_INPUT;
+		memcpy(&fill.data[1], &latest_input_42.data[1], latest_input_42.length - 1);
+		fill.length += latest_input_42.length - 1;
+	}
 	k_spin_unlock(&latest_input_lock, key);
+	if(fill.length != 0U && atomic_get(&session_connected) != 0 && atomic_get(&bond_change_pending) == 0)
+	{
+		valve_esb_backend_set_fill_payload(&fill);
+	}
 	if(feature_len == 0 && !write_included && !report_included && queued_reports_included == 0)
 	{
 		return;
@@ -673,6 +691,7 @@ static void session_work_handler(struct k_work *work)
 	/* A new E1 replaces the old private session. Stop producers and discard
 	 * relative input before readdressing so it cannot leak across reconnects. */
 	atomic_clear(&session_connected);
+	valve_esb_backend_clear_fill_payload();
 	atomic_inc(&session_generation);
 	(void)k_work_cancel(&channel_map_work);
 	(void)k_work_cancel_delayable(&channel_scan_work);
@@ -746,6 +765,7 @@ static void channel_scan_work_handler(struct k_work *work)
 
 		/* OFW abandons the private address after 0x4000 RTC ticks. */
 		atomic_clear(&session_connected);
+		valve_esb_backend_clear_fill_payload();
 		atomic_inc(&session_generation);
 		pending_session_clear();
 		(void)k_work_cancel(&channel_map_work);
@@ -817,6 +837,7 @@ static void bond_change_work_handler(struct k_work *work)
 	k_work_cancel_delayable(&feature_response_fallback_work);
 
 	atomic_clear(&session_connected);
+	valve_esb_backend_clear_fill_payload();
 	atomic_inc(&session_generation);
 	pending_session_clear();
 	reset_channel_map(ESB_DISCOVERY_CHANNEL);
@@ -1388,6 +1409,7 @@ fail:
 	atomic_clear(&esb_started);
 	valve_esb_backend_disable();
 	atomic_clear(&session_connected);
+	valve_esb_backend_clear_fill_payload();
 	return err;
 }
 
@@ -1399,6 +1421,7 @@ void transport_esb_deactivate(void)
 	}
 
 	atomic_clear(&session_connected);
+	valve_esb_backend_clear_fill_payload();
 	atomic_inc(&session_generation);
 
 	/* Cancel pending and in-flight work before touching the backend. */

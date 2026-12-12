@@ -61,6 +61,25 @@ static struct k_spinlock fifo_lock;
 #define ESB_STATE_HOLD_US 2000
 static bool tx_hold_active;
 static uint32_t tx_hold_until;
+/*
+ * Pad fill (v51.21): with the gyro mouse at 500 Hz a mouse report waits at nearly
+ * every pass of the report loop, so the pad state (which only goes when no mouse
+ * report waits) reached the PC ~25 times/s while ~1250 ACKs/s left empty. The loop
+ * now also hands the latest pad state here, and an ACK with nothing queued carries
+ * it, once per new state. The Puck has one USB report slot read once per ms and
+ * keeps only the newest, so the pad waits ESB_PAD_FILL_GAP_US after a mouse /
+ * keyboard payload: it never replaces one before the PC read it.
+ */
+#ifndef ESB_PAD_FILL_GAP_US
+#define ESB_PAD_FILL_GAP_US 1000
+#endif
+static struct valve_esb_payload fill_payload;
+static struct valve_esb_payload ack_fill;
+static uint32_t fill_seq;
+static uint32_t fill_sent_seq;
+static uint32_t ack_fill_seq;
+static bool ack_is_fill;
+static uint32_t last_fixed_cyc;
 static volatile uint32_t end_events;
 static volatile uint32_t crc_ok_events;
 static volatile uint32_t crc_bad_events;
@@ -265,13 +284,15 @@ static void restart_rx(void)
 	prepare_rx();
 }
 
-static bool peek_tx_payload(struct valve_esb_payload *payload)
+static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 {
 	k_spinlock_key_t key = k_spin_lock(&fifo_lock);
+	const uint32_t now = k_cycle_get_32();
 
+	*fill = false;
 	if(tx_hold_active)
 	{
-		if((int32_t)(k_cycle_get_32() - tx_hold_until) < 0)
+		if((int32_t)(now - tx_hold_until) < 0)
 		{
 			k_spin_unlock(&fifo_lock, key);
 			return false;
@@ -280,11 +301,27 @@ static bool peek_tx_payload(struct valve_esb_payload *payload)
 	}
 	if(tx_count == 0)
 	{
+		if(fill_seq != fill_sent_seq &&
+		   now - last_fixed_cyc >= (uint32_t)k_us_to_cyc_ceil32(ESB_PAD_FILL_GAP_US))
+		{
+			*payload = fill_payload;
+			ack_fill_seq = fill_seq;
+			*fill = true;
+		}
 		k_spin_unlock(&fifo_lock, key);
 		return false;
 	}
 
 	*payload = tx_fifo[tx_tail];
+	if(tx_replaceable[tx_tail])
+	{
+		/* a pad state from the queue: the cached one is not newer */
+		fill_sent_seq = fill_seq;
+	}
+	else
+	{
+		last_fixed_cyc = now;
+	}
 	k_spin_unlock(&fifo_lock, key);
 	return true;
 }
@@ -379,7 +416,26 @@ static void radio_isr(const void *arg)
 			{
 				discard_tx_payload();
 			}
-			ack_payload_active = peek_tx_payload(&ack_payload);
+			if(ack_is_fill && retransmit_payload)
+			{
+				/* the Puck did not get our last ACK: the same pad state again */
+				ack_payload = ack_fill;
+			}
+			else
+			{
+				bool fill;
+
+				if(ack_is_fill && (int32_t)(ack_fill_seq - fill_sent_seq) > 0)
+				{
+					fill_sent_seq = ack_fill_seq;
+				}
+				ack_payload_active = peek_tx_payload(&ack_payload, &fill);
+				ack_is_fill = fill;
+				if(fill)
+				{
+					ack_fill = ack_payload;
+				}
+			}
 			if(wait_disabled() == 0)
 			{
 				start_tx_payload(&ack_payload);
@@ -557,6 +613,8 @@ int valve_esb_backend_flush_tx(void)
 	tx_tail = 0;
 	tx_count = 0;
 	ack_payload_active = false;
+	ack_is_fill = false;
+	fill_sent_seq = fill_seq;
 	k_spin_unlock(&fifo_lock, key);
 	return 0;
 }
@@ -595,6 +653,28 @@ int valve_esb_backend_write_payload(const struct valve_esb_payload *payload)
  * the freshest report instead of one queued a whole poll interval ago.
  * Returns 1 when an entry was replaced.
  */
+void valve_esb_backend_set_fill_payload(const struct valve_esb_payload *payload)
+{
+	if(!payload || payload->length == 0 || payload->length > VALVE_ESB_BACKEND_MAX_PAYLOAD_SIZE)
+	{
+		return;
+	}
+	k_spinlock_key_t key = k_spin_lock(&fifo_lock);
+
+	fill_payload = *payload;
+	fill_payload.hold_after = 0;
+	fill_seq++;
+	k_spin_unlock(&fifo_lock, key);
+}
+
+void valve_esb_backend_clear_fill_payload(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&fifo_lock);
+
+	fill_sent_seq = fill_seq;
+	k_spin_unlock(&fifo_lock, key);
+}
+
 uint8_t valve_esb_backend_fixed_pending(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&fifo_lock);
