@@ -297,7 +297,7 @@
     <div class="help" id="h_pxi">Games that read XInput get an <b>Xbox 360 pad</b> over the Puck, as over the USB cable: the remapper&rsquo;s Pad output &ldquo;Xbox 360 only&rdquo; or &ldquo;Steam + Xbox 360&rdquo; feeds it, the game&rsquo;s <b>rumble</b> goes back to the controller, Windows&rsquo; own Xbox 360 driver takes it (nothing to install). <b>One</b> Xbox pad: the first controller that sends to it has it until it stops for a second. It takes the place of Valve&rsquo;s debug console (a COM port the Puck shows to the PC, used by nothing in Steam), so the controller slots keep their interface numbers. Safety: if the PC starts but cannot finish setting up the Puck, it restarts and after the second try runs exactly as Valve&rsquo;s firmware until it is unplugged. Only for PROTEUS_FW_6AC6869B. With the Xbox output on, the pad report over the Puck runs about 6% slower (the Xbox state takes room in the radio packets, at most every 2 ms); with it off nothing changes. Untick to put the debug console back.</div>
     <h3>USB reports</h3>
     <label class="chkrow"><input type="checkbox" id="pnb"><span>Poll while the PC reads <span class="tag rec">test: smoother pad with the gyro mouse</span></span><button type="button" class="info" data-help="h_pnb">i</button></label>
-    <div class="help" id="h_pnb">Valve&rsquo;s Puck hands every report from the controller (pad, mouse, keyboard) to USB and then <b>waits until the PC has read it</b> before it polls the controller again. The mouse, keyboard and pad of a slot share one USB endpoint (one report per 1 ms frame), so with the gyro mouse moving almost every report waits for its frame: the Puck polled the controller only ~510&ndash;665 times a second instead of ~1090, and the pad (Steam Input) got ~160 reports/s next to a 500 Hz mouse. With this patch the Puck first waits until the <b>previous</b> report has been read (at most 2 ms), hands the new one to USB and polls on at once: still one report in flight, nothing queued, nothing dropped, no added delay. Changes 44 bytes of Valve&rsquo;s USB HID code (<code>hid_device_submit_report</code>, 0x208DA). PROTEUS_FW_6AC6869B only.</div>
+    <div class="help" id="h_pnb">Valve&rsquo;s Puck hands every report from the controller (pad, mouse, keyboard) to USB and then <b>waits until the PC has read it</b> before it polls the controller again. The mouse, keyboard and pad of a slot share one USB endpoint (one report per 1 ms frame), so with the gyro mouse moving almost every report waits for its frame: the Puck polled the controller only ~510&ndash;665 times a second instead of ~1090, and the pad (Steam Input) got ~160 reports/s next to a 500 Hz mouse. With this patch the Puck first waits until the <b>previous</b> report has been read (at most 2 ms), hands the new one to USB and polls on at once: still one report in flight, nothing queued, nothing dropped, no added delay. Rewrites 126 bytes of Valve&rsquo;s USB HID code (<code>hid_device_submit_report</code>, 0x20896). PROTEUS_FW_6AC6869B only.</div>
     <button id="pgo" class="btn" disabled style="width:100%;margin-top:14px;padding:12px">Load a Puck firmware file first</button>
     <div id="plog"></div>
   </div>
@@ -940,14 +940,17 @@ function puckXiApply(b, on) {
   return { ok: true, out, changed: true };
 }
 /* ---------- Puck: poll while the PC reads (PROTEUS_FW_6AC6869B only) ----------
-   hid_device_submit_report (0x20872) enqueued the report and then waited for its own IN transfer
-   (k_sem_take(&in_sem, K_FOREVER), 0x20902): the slot's radio loop stood still until the PC read
-   the endpoint. Patched (0x208DA, 44 bytes, same function, nothing moved): wait up to 2 ms (66 ticks)
-   for the PREVIOUS transfer's in_sem, enqueue, return. Classes with input_report_done keep theirs. */
-const PUCK_NB = { at: 0x208DA, base: 0x8000,
-  ctx: [[0x208CA, "2046bde8f88f224639460c30fff779f8"], [0x20908, "6ff00c04dde76ff00b04dae7"]],
-  off: "29465046fff7f6fb044618b12846eff768fbede7d9f81830002be9d14ff0ff324ff0ff3306f11400f9f789ff",
-  on:  "d9f818302bb906f1140042220023f9f796ff29465046fff7edfb0446002ce7d02846eff75efbe3e700bf00bf" };
+   hid_device_submit_report (0x20872) took a buffer, enqueued the report and then waited for its own
+   IN transfer (k_sem_take(&in_sem, K_FOREVER)): the slot's radio loop stood still until the PC read
+   the endpoint. Patched body (0x20896-0x20913, same function, labels kept: -EACCES stays at 0x20908):
+   wait up to 2 ms (66 ticks) for the PREVIOUS transfer's in_sem BEFORE taking the buffer (the
+   previous transfer holds it until it completes; test 1 took it first and lost most reports to
+   -ENOMEM) and let the buffer wait up to 2 ms too (the completion gives in_sem just before it frees
+   the buffer), copy, enqueue, return. Classes with input_report_done keep theirs. */
+const PUCK_NB = { at: 0x20896, base: 0x8000,
+  ctx: [[0x20872, "2de9f84fd0f804800669d8f804a0d6f804900c461746bff35b8f3369bff35b8f9b0738d5"], [0x20914, "83685b68184710b48468a468a44610bc"]],
+  off: "daf81030d8f80c005b681b68002293f814b00023fff775f8054668b380f818b0d8f80c30db699b689c4206d9eff77bfb6ff015042046bde8f88f224639460c30fff779f829465046fff7f6fb044618b12846eff768fbede7d9f81830002be9d14ff0ff324ff0ff3306f11400f9f789ffe0e76ff00c04dde76ff00b04dae7",
+  on:  "d9f818302bb906f1140042220023f9f7b8ffdaf81030d8f80c005b681b68422293f814b00023fff76cf8054620b380f818b0d8f80c30db699b689c4206d9eff772fb6ff015042046bde8f88f224639460c30fff770f829465046fff7edfb0446002cf0d02846eff75efbece700bf00bf00bf6ff00c04e6e76ff00b04e3e7" };
 function puckNbState(b) {
   const P = PUCK_NB, at = (a, n) => b.subarray(32 + a - P.base, 32 + a - P.base + n), eq = (a, h) => { const x = at(a, h.length / 2), y = hexb(h); return x.length === y.length && x.every((v, i) => v === y[i]); };
   if (!P.ctx.every(([a, h]) => eq(a, h))) return null;
