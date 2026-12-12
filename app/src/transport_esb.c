@@ -1449,6 +1449,37 @@ static void build_input_payload(struct valve_esb_payload *payload, uint8_t repor
 	                              triton_state_report_timestamp_us());
 }
 
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+static void thread_cpu_one(const struct k_thread *t, void *user)
+{
+	uint64_t *cur = user;
+	k_thread_runtime_stats_t st;
+	const char *n = k_thread_name_get((k_tid_t)t);
+	int i = 6;
+
+	if(k_thread_runtime_stats_get((k_tid_t)t, &st) != 0)
+	{
+		return;
+	}
+	if(n != NULL)
+	{
+		i = strcmp(n, "main") == 0         ? 0
+		    : strcmp(n, "imu_fast") == 0   ? 1
+		    : strcmp(n, "imu_stream") == 0 ? 2
+		    : strcmp(n, "esb_events") == 0 ? 3
+		    : strncmp(n, "idle", 4) == 0   ? 4
+		    : strcmp(n, "olympus") == 0    ? 5
+		                                   : 6;
+	}
+	cur[i] += st.execution_cycles;
+}
+
+static void thread_cpu_snapshot(uint64_t cur[7])
+{
+	k_thread_foreach_unlocked(thread_cpu_one, cur);
+}
+#endif
+
 int transport_esb_send(const struct controller_report *report)
 {
 	struct valve_esb_payload input_42;
@@ -1530,13 +1561,41 @@ int transport_esb_send(const struct controller_report *report)
 				}
 				esb_time[3] = 0U;
 			}
-			dbg_report.gyro_y = tr[0];
-			dbg_report.gyro_z = tr[1];
-			dbg_report.gyro_quat_w = tr[2];
-			dbg_report.gyro_quat_x = tr[4];
-			dbg_report.gyro_quat_y = w;
-			dbg_report.gyro_quat_z = y;
+			/* CPU per thread (permille of the last second, Zephyr's runtime stats): gyro x main,
+			 * y imu_fast, z imu_stream; quaternion w esb_events, x idle, y olympus, z the rest */
+			static int16_t pm[7];
+			static uint32_t sw;
+
+			if(sw != win_start)
+			{
+				static uint64_t prev[7], prev_all;
+				uint64_t cur[7] = { 0 };
+				k_thread_runtime_stats_t all;
+
+				sw = win_start;
+				(void)k_thread_runtime_stats_all_get(&all);
+				thread_cpu_snapshot(cur);
+				uint64_t d_all = all.execution_cycles - prev_all;
+
+				prev_all = all.execution_cycles;
+				for(int i = 0; i < 7; i++)
+				{
+					uint64_t d = cur[i] - prev[i];
+
+					prev[i] = cur[i];
+					pm[i] = d_all ? (int16_t)MIN((d * 1000U) / d_all, 32767U) : 0;
+				}
+			}
+			ARG_UNUSED(tr);
 			ARG_UNUSED(z);
+			dbg_report.gyro_y = pm[1];
+			dbg_report.gyro_z = pm[2];
+			dbg_report.gyro_x = pm[0];
+			dbg_report.gyro_quat_w = pm[3];
+			dbg_report.gyro_quat_x = pm[4];
+			dbg_report.gyro_quat_y = pm[5];
+			dbg_report.gyro_quat_z = pm[6];
+			dbg_report.accel_z = y; /* pad reports built (accel x: frames ACKed, y: ACKs with mouse) */
 			ARG_UNUSED(x);
 		}
 	}
