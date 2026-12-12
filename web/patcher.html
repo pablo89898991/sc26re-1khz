@@ -295,6 +295,9 @@
     <h3>Xbox 360 pad</h3>
     <label class="chkrow"><input type="checkbox" id="pxi"><span>XInput: an Xbox 360 pad on the Puck <span class="tag rec">needs sc26re v51.19+</span></span><button type="button" class="info" data-help="h_pxi">i</button></label>
     <div class="help" id="h_pxi">Games that read XInput get an <b>Xbox 360 pad</b> over the Puck, as over the USB cable: the remapper&rsquo;s Pad output &ldquo;Xbox 360 only&rdquo; or &ldquo;Steam + Xbox 360&rdquo; feeds it, the game&rsquo;s <b>rumble</b> goes back to the controller, Windows&rsquo; own Xbox 360 driver takes it (nothing to install). <b>One</b> Xbox pad: the first controller that sends to it has it until it stops for a second. It takes the place of Valve&rsquo;s debug console (a COM port the Puck shows to the PC, used by nothing in Steam), so the controller slots keep their interface numbers. Safety: if the PC starts but cannot finish setting up the Puck, it restarts and after the second try runs exactly as Valve&rsquo;s firmware until it is unplugged. Only for PROTEUS_FW_6AC6869B. With the Xbox output on, the pad report over the Puck runs about 6% slower (the Xbox state takes room in the radio packets, at most every 2 ms); with it off nothing changes. Untick to put the debug console back.</div>
+    <h3>USB reports</h3>
+    <label class="chkrow"><input type="checkbox" id="pnb"><span>Poll while the PC reads <span class="tag rec">test: smoother pad with the gyro mouse</span></span><button type="button" class="info" data-help="h_pnb">i</button></label>
+    <div class="help" id="h_pnb">Valve&rsquo;s Puck hands every report from the controller (pad, mouse, keyboard) to USB and then <b>waits until the PC has read it</b> before it polls the controller again. The mouse, keyboard and pad of a slot share one USB endpoint (one report per 1 ms frame), so with the gyro mouse moving almost every report waits for its frame: the Puck polled the controller only ~510&ndash;665 times a second instead of ~1090, and the pad (Steam Input) got ~160 reports/s next to a 500 Hz mouse. With this patch the Puck first waits until the <b>previous</b> report has been read (at most 2 ms), hands the new one to USB and polls on at once: still one report in flight, nothing queued, nothing dropped, no added delay. Changes 44 bytes of Valve&rsquo;s USB HID code (<code>hid_device_submit_report</code>, 0x208DA). PROTEUS_FW_6AC6869B only.</div>
     <button id="pgo" class="btn" disabled style="width:100%;margin-top:14px;padding:12px">Load a Puck firmware file first</button>
     <div id="plog"></div>
   </div>
@@ -936,6 +939,20 @@ function puckXiApply(b, on) {
   const n = out.length - 32; out[4] = n & 255; out[5] = (n >> 8) & 255; out[6] = (n >> 16) & 255; out[7] = n >>> 24;
   return { ok: true, out, changed: true };
 }
+/* ---------- Puck: poll while the PC reads (PROTEUS_FW_6AC6869B only) ----------
+   hid_device_submit_report (0x20872) enqueued the report and then waited for its own IN transfer
+   (k_sem_take(&in_sem, K_FOREVER), 0x20902): the slot's radio loop stood still until the PC read
+   the endpoint. Patched (0x208DA, 44 bytes, same function, nothing moved): wait up to 2 ms (66 ticks)
+   for the PREVIOUS transfer's in_sem, enqueue, return. Classes with input_report_done keep theirs. */
+const PUCK_NB = { at: 0x208DA, base: 0x8000,
+  ctx: [[0x208CA, "2046bde8f88f224639460c30fff779f8"], [0x20908, "6ff00c04dde76ff00b04dae7"]],
+  off: "29465046fff7f6fb044618b12846eff768fbede7d9f81830002be9d14ff0ff324ff0ff3306f11400f9f789ff",
+  on:  "d9f818302bb906f1140042220023f9f796ff29465046fff7edfb0446002ce7d02846eff75efbe3e700bf00bf" };
+function puckNbState(b) {
+  const P = PUCK_NB, at = (a, n) => b.subarray(32 + a - P.base, 32 + a - P.base + n), eq = (a, h) => { const x = at(a, h.length / 2), y = hexb(h); return x.length === y.length && x.every((v, i) => v === y[i]); };
+  if (!P.ctx.every(([a, h]) => eq(a, h))) return null;
+  return eq(P.at, P.off) ? "off" : eq(P.at, P.on) ? "on" : null;
+}
 function puckInspect(b) {
   const L = puckLocate(b), rows = [], row = (k, v, st) => rows.push({ k, v, st: st || "ok" });
   row("Container", `PROTEUS (Puck) · ${L.header.sizeOk ? "size OK" : "size MISMATCH"} · CRC ${L.header.crcStored === L.header.crcActual ? "OK" : "BAD"}`, L.header.sizeOk && L.header.crcStored === L.header.crcActual ? "ok" : "bad");
@@ -948,6 +965,8 @@ function puckInspect(b) {
   row("Mouse buttons", M ? (M.buttons === 5 ? "5: left, right, middle, back, forward (patched)" : "2: left, right (stock)") : "descriptor not found", M ? (M.buttons === 5 ? "ok" : "warn") : "bad");
   const X = puckXiState(b);
   row("Xbox 360 pad (XInput)", X === "on" ? "on: one Xbox pad for the controllers (instead of the debug console)" : X === "off" ? "off (stock: debug console)" : "not available for this Puck version", X === null ? "warn" : "ok");
+  const N = puckNbState(b);
+  row("USB reports", N === "on" ? "the Puck polls on while the PC reads (patched)" : N === "off" ? "waits for the PC after every report (stock)" : "not available for this Puck version", N === null ? "warn" : "ok");
   return { L, rows };
 }
 function puckPatch(src, opts) {
@@ -979,6 +998,12 @@ function puckPatch(src, opts) {
     const X = puckXiApply(out, opts.xinput);
     if (!X.ok) { if (opts.xinput) return { ok: false, errors: [X.err] }; log.push(["w", X.err + " — left as it is"]); }
     else { res = X.out; log.push(["ok", opts.xinput ? "Xbox 360 pad (XInput): on" + (X.changed ? "" : " (already)") : "Xbox 360 pad (XInput): off (stock debug console)" + (X.changed ? "" : " (already)")]); }
+  }
+  if (opts.nb !== undefined) {
+    const N = puckNbState(res);
+    if (N === null) { if (opts.nb) return { ok: false, errors: ["Poll while the PC reads: this Puck firmware is not PROTEUS_FW_6AC6869B (or its USB code differs)"] }; log.push(["w", "USB reports: not available for this Puck version — left as it is"]); }
+    else { res.set(hexb(opts.nb ? PUCK_NB.on : PUCK_NB.off), 32 + PUCK_NB.at - PUCK_NB.base);
+      log.push(["ok", opts.nb ? "USB reports: the Puck polls on while the PC reads" + (N === "on" ? " (already)" : "") : "USB reports: stock (waits for the PC)" + (N === "off" ? " (already)" : "")]); }
   }
   const crc = crc32(res, 32); res[8] = crc & 0xff; res[9] = (crc >>> 8) & 0xff; res[10] = (crc >>> 16) & 0xff; res[11] = (crc >>> 24) & 0xff;
   log.push(["ok", `CRC32 = 0x${crc.toString(16).padStart(8, "0")}`]);
@@ -1107,7 +1132,7 @@ function pLoad(f){ if(!f)return; pname=(f.name||pname).replace(/[\\/]/g,"");
   const rd=new FileReader(); rd.onload=e=>{ const b=new Uint8Array(e.target.result); plog.innerHTML="";
     if(fwKind(b)==="ibex"){ plg("That is a controller (IBEX) firmware — loading it in section 1.","w"); buf=b; srcName=pname; renderInspect(buf); refresh(); return; }
     if(fwKind(b)!=="puck"){ pdrop.className="bad"; pgo.disabled=true; plg("✗ Not a Puck (PROTEUS) firmware file.","bad"); return; }
-    pbuf=b; pRender(b); const L=puckLocate(b); const ok=L.waitTicks!==null; $("#pxi").checked=puckXiState(b)==="on";
+    pbuf=b; pRender(b); const L=puckLocate(b); const ok=L.waitTicks!==null; $("#pxi").checked=puckXiState(b)==="on"; $("#pnb").checked=puckNbState(b)==="on";
     pdrop.className=ok?"loaded":"bad"; pgo.disabled=!ok; pgo.textContent=ok?"Patch & download Puck firmware":"Can't patch this Puck version";
     L.issues.forEach(i=>plg("! "+i,"w")); if(ok) plg("Puck sites located — ready.","ok"); };
   rd.readAsArrayBuffer(f); }
@@ -1118,15 +1143,15 @@ pdrop.addEventListener("drop",e=>pLoad(e.dataTransfer.files[0]));
 pticks.addEventListener("input",pHint); pHint();
 document.querySelectorAll("[data-ppreset]").forEach(b=>b.addEventListener("click",()=>{pticks.value=PUCK_PRESETS[b.dataset.ppreset]; pHint();}));
 pgo.onclick=()=>{ if(!pbuf)return; plog.innerHTML="";
-  const n=Math.max(1,Math.min(255,parseInt(pticks.value,10)||1)); const kbd=$("#pkbd").checked, mouse5=$("#pmouse").checked, xinput=$("#pxi").checked;
-  const r=puckPatch(pbuf,{pollTicks:n,kbd,mouse5,xinput});
+  const n=Math.max(1,Math.min(255,parseInt(pticks.value,10)||1)); const kbd=$("#pkbd").checked, mouse5=$("#pmouse").checked, xinput=$("#pxi").checked, nb=$("#pnb").checked;
+  const r=puckPatch(pbuf,{pollTicks:n,kbd,mouse5,xinput,nb});
   if(!r.ok){ r.errors.forEach(e=>plg("✗ "+e,"bad")); return; }
   r.log.forEach(([c,m])=>plg("  "+m,c==="ok"?"ok":"w"));
   const v=puckLocate(r.out), vk=puckKbdSite(r.out), vm=puckMouseSite(r.out);
-  if(v.waitTicks!==n||!v.header.sizeOk||v.header.crcStored!==v.header.crcActual||(vk&&vk.patched!==kbd)||(vm&&(vm.buttons===5)!==mouse5)||(puckXiState(r.out)!==null&&(puckXiState(r.out)==="on")!==xinput)){plg("  self-check FAILED","bad");return;}
+  if(v.waitTicks!==n||!v.header.sizeOk||v.header.crcStored!==v.header.crcActual||(vk&&vk.patched!==kbd)||(vm&&(vm.buttons===5)!==mouse5)||(puckXiState(r.out)!==null&&(puckXiState(r.out)==="on")!==xinput)||(puckNbState(r.out)!==null&&(puckNbState(r.out)==="on")!==nb)){plg("  self-check FAILED","bad");return;}
   plg("  self-check: sites re-located, CRC valid","ok");
   const base=pname.replace(/(_patched|_stock|_poll\w*?|_kbm|_kbd|_m5|_xi)+(?=\.[^.]*$|$)/,""), dot=base.lastIndexOf(".");
-  const tag=(n===99?"_stock":`_poll${n}t`)+(kbd&&mouse5?"_kbm":kbd?"_kbd":mouse5?"_m5":"")+(xinput&&puckXiState(r.out)==="on"?"_xi":""); const out=dot>0?(base.slice(0,dot)+tag+base.slice(dot)):(base+tag+".fw");
+  const tag=(n===99?"_stock":`_poll${n}t`)+(kbd&&mouse5?"_kbm":kbd?"_kbd":mouse5?"_m5":"")+(xinput&&puckXiState(r.out)==="on"?"_xi":"")+(nb&&puckNbState(r.out)==="on"?"_nb":""); const out=dot>0?(base.slice(0,dot)+tag+base.slice(dot)):(base+tag+".fw");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([r.out],{type:"application/octet-stream"})); a.download=out;
   document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
   plg(`\n✓ Downloaded ${out} — flash it with flash.py (see ⓘ).`,"ok"); pRender(r.out); };
