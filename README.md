@@ -11,6 +11,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 **Faster reports**
 - **About 1000 reports per second over USB**, against 250 with the original firmware.
 - **Up to about 1000 per second over the Puck** from the controller. The official Puck firmware caps the link at about 240; the [Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html) patches it to about 810–840 per second with the gyro on and about 990 with it off.
+- **Gyro mouse and pad together over the Puck:** the gyro mouse goes first at its Mouse rate (up to 500), and the pad state fills the gaps, up to 250 times a second, without the Puck dropping a mouse report (v51.21+).
 - **Gyro at 1000 Hz** (accelerometer 500 Hz), with fresh motion data in almost every report.
 - **Trackpads polled every 1 ms** instead of every 4 ms (about 300 frames per second while touched, up from 250).
 

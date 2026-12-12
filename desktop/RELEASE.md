@@ -1,13 +1,16 @@
-## SC26RE-1kHz Companion 1.6.0 for Windows and Linux
+## SC26RE-1kHz Companion 1.6.1 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing.
 
-**New in 1.6.0: SC2 Overlay is now SC26RE-1kHz Companion**
+**New in 1.6.1: the remapper as in firmware v51.21**
+- **How it works** tab: a new section **Gyro mouse over the Puck**, on how the gyro mouse and the pad share the Puck (the pad fills the gaps between mouse reports, up to 250 a second; needs firmware v51.21).
+
+**From 1.6.0: SC2 Overlay is now SC26RE-1kHz Companion**
 - **New name:** the app, its tray icon, notifications, windows and downloads are called **SC26RE-1kHz Companion**. It is the same app: your settings, overlay layout and remapper settings stay (the app keeps its old settings folder). Older versions see this release in their update check.
 - Windows: download `SC26RE-1kHz-Companion.exe`; if "Start with Windows" was on, switch it off in the old `SC2-Overlay.exe` first, then delete the old file and switch it on in the new app.
 - Linux: the `.deb` replaces the old package; the command stays `sc2-overlay` (hotkeys and start at login keep working).
 
-**Also in 1.6.0: remapper texts for the Xbox pad on every link**
+**Also from 1.6.0: remapper texts for the Xbox pad on every link**
 - **Steam Input import, triggers and the Xbox stick:** the texts now say that Xbox outputs go to the Xbox pad over the USB cable, a Puck with the XInput option and Bluetooth with the Xbox pad paired (they said USB only), and to the Steam pad where there is none.
 - **Bluetooth pairing chords:** the How it works tab and the Pair Xbox pad button say to keep holding about 3 s, to the second chime, to pair (letting go at the first chime only connects).
 

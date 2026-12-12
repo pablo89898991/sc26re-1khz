@@ -68,7 +68,8 @@ static uint32_t tx_hold_until;
  * now also hands the latest pad state here, and an ACK with nothing queued carries
  * it, once per new state. The Puck has one USB report slot read once per ms and
  * keeps only the newest, so the pad waits ESB_PAD_FILL_GAP_US after a mouse /
- * keyboard payload: it never replaces one before the PC read it.
+ * keyboard payload: it never replaces one before the PC read it (1 ms was too
+ * short: the pad replaced about as many mouse reports as it added).
  */
 #ifndef ESB_PAD_FILL_GAP_US
 #define ESB_PAD_FILL_GAP_US 1500
@@ -82,7 +83,7 @@ static bool ack_is_fill;
 static uint32_t last_fixed_cyc;
 /* at most one pad fill per ESB_PAD_FILL_MIN_US: the Puck has to keep the mouse at its rate */
 #ifndef ESB_PAD_FILL_MIN_US
-#define ESB_PAD_FILL_MIN_US 8000
+#define ESB_PAD_FILL_MIN_US 4000
 #endif
 static uint32_t last_fill_cyc;
 static volatile uint32_t end_events;

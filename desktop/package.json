@@ -1,7 +1,7 @@
 {
   "name": "sc26re-overlay",
   "productName": "SC26RE-1kHz Companion",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Steam Controller 2026 (sc26re): see-through on-screen menus and 3D controller over games",
   "main": "main.js",
   "author": "sc26re",
