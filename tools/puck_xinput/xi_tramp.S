@@ -7,6 +7,12 @@
     .global xi_tlv_tramp
     .thumb_func
 xi_tlv_tramp:
+#ifdef XI_DIAG
+    push    {r0, r1, r2, r3, ip, lr}
+    mov     r1, r4              @ slot
+    bl      xi_count            @ (report ID, slot): per-second counters
+    pop     {r0, r1, r2, r3, ip, lr}
+#endif
     ldrb.w  r2, [r5, r8]        @ moved from 0xa474
     cmp     r0, #0x70
     beq     1f

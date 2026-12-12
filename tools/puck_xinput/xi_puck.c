@@ -382,6 +382,107 @@ void xi_tlv(void *slot, const uint8_t *rep, uint32_t len)
 	xi_status(new_owner);
 }
 
+#ifdef XI_DIAG
+/*
+ * Diagnostics build only (patch_puck_diag.py): per-second counters of the radio reports and of
+ * Valve's hid_device_submit_report() (0x1d462, the call at 0xa4ac goes through xi_submit_wrap),
+ * sent to the controller that sent the last report as 0xF7 'C' 1 + 9 x le16:
+ * reports 0x40 / 0x42 received, handed to USB OK (0x40 / 0x42), refused, last error (positive),
+ * time spent in submit (10 us units, sum and longest), other reports received.
+ */
+/* Valve's slot send (0x1d462): (device, report with its ID first, length), as the radio filter calls it */
+#define P_hid_submit PUCK_FN(0x1d462, int (*)(const void *, const uint8_t *, uint32_t))
+#define XD_DEMCR (*(volatile uint32_t *)0xE000EDFCu)
+#define XD_DWT_CTRL (*(volatile uint32_t *)0xE0001000u)
+#define XD_DWT_CYC (*(volatile uint32_t *)0xE0001004u)
+
+static struct
+{
+	void *slot;
+	uint32_t win;
+	uint32_t rx40, rx42, rxo, ok40, ok42, fail, lasterr, bsum, bmax;
+} xd;
+
+static uint16_t xd_u16(uint32_t v)
+{
+	return v > 0xFFFFu ? 0xFFFFu : (uint16_t)v;
+}
+
+void xi_count(uint32_t id, void *slot)
+{
+	if(id == 0x40U)
+	{
+		xd.rx40++;
+	}
+	else if(id == 0x42U)
+	{
+		xd.rx42++;
+	}
+	else
+	{
+		xd.rxo++;
+	}
+	xd.slot = slot;
+	if(xi_ms_since(xd.win) < 1000U)
+	{
+		return;
+	}
+	const uint16_t v[9] = { xd_u16(xd.rx40), xd_u16(xd.rx42), xd_u16(xd.ok40), xd_u16(xd.ok42), xd_u16(xd.fail),
+	                        xd_u16(xd.lasterr), xd_u16(xd.bsum / 10U), xd_u16(xd.bmax / 10U), xd_u16(xd.rxo) };
+	uint8_t msg[3 + 18];
+
+	msg[0] = XI_STATUS_ID;
+	msg[1] = 'C';
+	msg[2] = 1U;
+	for(unsigned int i = 0; i < 9U; i++)
+	{
+		msg[3 + 2 * i] = (uint8_t)v[i];
+		msg[4 + 2 * i] = (uint8_t)(v[i] >> 8);
+	}
+	xd.win = xi_now_ms();
+	xd.rx40 = xd.rx42 = xd.rxo = xd.ok40 = xd.ok42 = xd.fail = xd.bsum = xd.bmax = 0U;
+	if(slot != NULL)
+	{
+		(void)P_slot_output(slot, msg, sizeof(msg));
+	}
+}
+
+int xi_submit_wrap(const void *dev, const uint8_t *rep, uint32_t len)
+{
+	if((XD_DEMCR & (1U << 24)) == 0U || (XD_DWT_CTRL & 1U) == 0U)
+	{
+		XD_DEMCR |= 1U << 24;
+		XD_DWT_CTRL |= 1U;
+	}
+	uint32_t t = XD_DWT_CYC;
+	int r = P_hid_submit(dev, rep, len);
+	uint32_t us = (XD_DWT_CYC - t) / 64U;
+
+	if(r == 0)
+	{
+		if(rep[0] == 0x40U)
+		{
+			xd.ok40++;
+		}
+		else if(rep[0] == 0x42U)
+		{
+			xd.ok42++;
+		}
+	}
+	else
+	{
+		xd.fail++;
+		xd.lasterr = (uint32_t)(-r);
+	}
+	xd.bsum += us;
+	if(us > xd.bmax)
+	{
+		xd.bmax = us;
+	}
+	return r;
+}
+#endif
+
 static int xi_request(struct usbd_class_data *const c_data, struct net_buf *const buf, const int err)
 {
 	struct udc_buf_info *bi = (struct udc_buf_info *)net_buf_user_data(buf);
@@ -668,5 +769,10 @@ extern void xi_tlv_tramp(void);
 
 __attribute__((section(".entry"), used)) const uintptr_t xi_entry[6] = {
 	(uintptr_t)xi_boot_init, (uintptr_t)xi_add_desc_hook, (uintptr_t)xi_state, 0x58494E32u /* "XIN2" */,
-	(uintptr_t)xi_tlv_tramp, 0
+	(uintptr_t)xi_tlv_tramp,
+#ifdef XI_DIAG
+	(uintptr_t)xi_submit_wrap
+#else
+	0
+#endif
 };

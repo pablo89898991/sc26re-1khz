@@ -148,6 +148,11 @@ static uint32_t replies_sent;
 static uint32_t rx_frames_total;
 static uint32_t tx_full_drops;
 static uint32_t tx_replaced;
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+/* the diagnostics Puck's counters (0xF7 'C'): rx 0x40, rx 0x42, USB ok 0x40, ok 0x42, refused,
+ * last error, time in submit (10 us, sum, longest), other reports; per second */
+static volatile uint16_t puck_ctr[9];
+#endif
 static struct k_spinlock pairing_bond_lock;
 static uint8_t pairing_bond[VALVE_ESB_BOND_SIZE];
 static uint8_t pairing_bond_slot = UINT8_MAX;
@@ -1158,6 +1163,17 @@ static bool handle_host_poll(const struct valve_esb_payload *payload)
 			}
 			case ESB_APP_HAPTICS:
 			{
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+				if(body_len >= 21U && body[0] == 0xF7U && body[1] == 'C')
+				{
+					/* counters from a diagnostics Puck (tools/puck_xinput, XI_DIAG) */
+					for(unsigned int i = 0; i < 9U; i++)
+					{
+						puck_ctr[i] = sys_get_le16(&body[3 + 2 * i]);
+					}
+					break;
+				}
+#endif
 				if(body_len >= 6U && body[0] == 0xF7U && body[1] == 0x58U)
 				{
 					/* status of the Xbox pad on a Puck with sc26re's XInput patch */
@@ -1486,10 +1502,21 @@ int transport_esb_send(const struct controller_report *report)
 			rx0 = rx_frames_total; tx0 = replies_sent; rep0 = reps; drop0 = tx_replaced;
 			win_start = now;
 		}
-		dbg_report.gyro_quat_w = w;
-		dbg_report.gyro_quat_x = x;
-		dbg_report.gyro_quat_y = y;
-		dbg_report.gyro_quat_z = z;
+		/* accel: frames from the Puck, Puck rx 0x40, rx 0x42; quaternion: Puck USB ok 0x40, ok 0x42,
+		 * refused, time in submit (10 us / s); gyro: last error, longest submit (10 us), pad
+		 * reports built here (x and z of the old layout are not needed for this test) */
+		ARG_UNUSED(x);
+		ARG_UNUSED(z);
+		dbg_report.accel_x = w;
+		dbg_report.accel_y = (int16_t)puck_ctr[0];
+		dbg_report.accel_z = (int16_t)puck_ctr[1];
+		dbg_report.gyro_quat_w = (int16_t)puck_ctr[2];
+		dbg_report.gyro_quat_x = (int16_t)puck_ctr[3];
+		dbg_report.gyro_quat_y = (int16_t)puck_ctr[4];
+		dbg_report.gyro_quat_z = (int16_t)puck_ctr[6];
+		dbg_report.gyro_x = (int16_t)puck_ctr[5];
+		dbg_report.gyro_y = (int16_t)puck_ctr[7];
+		dbg_report.gyro_z = y;
 	}
 	report = &dbg_report;
 #endif
