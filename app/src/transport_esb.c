@@ -545,6 +545,7 @@ static void queue_latest_input(void)
 		payload.length += entry->len;
 		queued_reports_included++;
 		payload.hold_after = entry->state ? 1U : 0U;
+		payload.kind = 1U;
 	}
 	/*
 	 * The Puck turns every report in a payload into a USB report on the same
@@ -559,6 +560,7 @@ static void queue_latest_input(void)
 	{
 		memcpy(&payload.data[payload.length], &latest_input_42.data[1], latest_input_42.length - 1);
 		payload.length += latest_input_42.length - 1;
+		payload.kind = 2U;
 		report_included = true;
 	}
 	if(esb_xi_valid && (report_included || queued_reports_included != 0U))
@@ -1486,10 +1488,37 @@ int transport_esb_send(const struct controller_report *report)
 			rx0 = rx_frames_total; tx0 = replies_sent; rep0 = reps; drop0 = tx_replaced;
 			win_start = now;
 		}
-		dbg_report.gyro_quat_w = w;
-		dbg_report.gyro_quat_x = x;
-		dbg_report.gyro_quat_y = y;
-		dbg_report.gyro_quat_z = z;
+		/* ACKs to the Puck per second (esb_backend_direct.c radio ISR), see esb_ack_count */
+		{
+			static uint32_t a0[6], aw;
+			static int16_t r[6];
+
+			if(aw != win_start)
+			{
+				aw = win_start;
+				for(int i = 0; i < 6; i++)
+				{
+					uint32_t v = esb_ack_count[i];
+
+					r[i] = (int16_t)MIN(v - a0[i], 32767U);
+					a0[i] = v;
+				}
+			}
+			/* accel: frames ACKed, ACKs with mouse / keyboard, with the pad; gyro: empty ACKs,
+			 * repeated, other; quaternion: frames received (event thread), pad reports built,
+			 * stale pad payloads replaced, TX queue full */
+			dbg_report.accel_x = r[0];
+			dbg_report.accel_y = r[3];
+			dbg_report.accel_z = r[4];
+			dbg_report.gyro_x = r[1];
+			dbg_report.gyro_y = r[2];
+			dbg_report.gyro_z = r[5];
+			dbg_report.gyro_quat_w = w;
+			dbg_report.gyro_quat_x = y;
+			dbg_report.gyro_quat_y = z;
+			dbg_report.gyro_quat_z = (int16_t)MIN(tx_full_drops, 32767U);
+			ARG_UNUSED(x);
+		}
 	}
 	report = &dbg_report;
 #endif

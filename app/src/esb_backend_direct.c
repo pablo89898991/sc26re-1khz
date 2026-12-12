@@ -72,6 +72,7 @@ static atomic_t pending_tx_success_events;
 static atomic_t pending_rx_received_events;
 static bool event_thread_started;
 static struct onoff_manager *hfclk_manager;
+volatile uint32_t esb_ack_count[6];
 
 static uint8_t bitrev8(uint8_t value)
 {
@@ -380,6 +381,19 @@ static void radio_isr(const void *arg)
 				discard_tx_payload();
 			}
 			ack_payload_active = peek_tx_payload(&ack_payload);
+			esb_ack_count[0]++;
+			if(!ack_payload_active)
+			{
+				esb_ack_count[1]++;
+			}
+			else if(retransmit_payload)
+			{
+				esb_ack_count[2]++;
+			}
+			else
+			{
+				esb_ack_count[ack_payload.kind == 1U ? 3 : ack_payload.kind == 2U ? 4 : 5]++;
+			}
 			if(wait_disabled() == 0)
 			{
 				start_tx_payload(&ack_payload);

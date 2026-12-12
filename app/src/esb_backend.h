@@ -32,6 +32,8 @@ struct valve_esb_payload
 	 * nothing for ESB_STATE_HOLD_US so the Puck's single USB report slot is
 	 * read by the PC before the next payload replaces it. */
 	uint8_t hold_after;
+	/* diagnostics (CONFIG_IBEX_ESB_DEBUG_IN_QUAT): 0 other, 1 mouse / keyboard, 2 pad state */
+	uint8_t kind;
 	uint8_t data[VALVE_ESB_BACKEND_MAX_PAYLOAD_SIZE];
 };
 
@@ -91,6 +93,9 @@ int valve_esb_backend_flush_rx(void);
 int valve_esb_backend_flush_tx(void);
 int valve_esb_backend_write_payload(const struct valve_esb_payload *payload);
 int valve_esb_backend_write_latest_payload(const struct valve_esb_payload *payload);
+/* diagnostics: ACKs to the Puck since power-on: [0] frames with an ACK, [1] empty, [2] the same
+ * payload again (the Puck missed it), [3] mouse / keyboard, [4] pad, [5] other */
+extern volatile uint32_t esb_ack_count[6];
 /* queued ACK payloads that must not be replaced (feature replies, lizard/mouse reports) */
 uint8_t valve_esb_backend_fixed_pending(void);
 int valve_esb_backend_read_rx_payload(struct valve_esb_payload *payload);
