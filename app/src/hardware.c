@@ -262,37 +262,18 @@ void hardware_read_report(struct controller_report *report)
  */
 static void wait_until_deadline(uint32_t period_us)
 {
+	/* TEST (loop-revert-test): the v51.18 rhythm. A pass past its slot starts a new grid a
+	 * whole period later instead of the next pass at once (v51.19 k_yield): checks whether
+	 * the loop running back to back while the gyro mouse sends starves the Puck link. */
 	static k_ticks_t deadline;
 	k_ticks_t period = MAX(k_us_to_ticks_ceil64(period_us), 1);
 	k_ticks_t now = k_uptime_ticks();
 
-	if(deadline == 0 || deadline - now > 2 * period)
+	if(deadline == 0 || deadline <= now || deadline - now > 2 * period)
 	{
-		deadline = now + period; /* first pass (or the clock moved): a new grid */
+		deadline = now + period;
 	}
-	else if(now - deadline > 2 * period)
-	{
-		deadline = now; /* far behind (a long stall): go on from here */
-	}
-	if(deadline > now)
-	{
-		(void)k_sem_take(&input_changed, K_TIMEOUT_ABS_TICKS(deadline));
-	}
-	else
-	{
-		/*
-		 * The pass ran past its slot. Until v51.18 the grid started anew here, a whole
-		 * period after "now": a pass a few us too long cost a full period, and over the
-		 * Puck (passes ~1.1-1.3 ms) the loop fell into a 2-3 ms rhythm whenever some code
-		 * shifted it a little - up to a quarter of the reports (v51.19 tests 4-7, where
-		 * twenty instructions moved the rate by 4%). Now the grid stays and the next pass
-		 * starts at once, after the threads of the same priority that are ready (the
-		 * radio's event thread) had their turn; a wake-up given meanwhile is taken. (A
-		 * one-tick sleep here cost the gyro-on Puck link ~15%: v51.19 test 9.)
-		 */
-		k_yield();
-		(void)k_sem_take(&input_changed, K_NO_WAIT);
-	}
+	(void)k_sem_take(&input_changed, K_TIMEOUT_ABS_TICKS(deadline));
 	now = k_uptime_ticks();
 	if(now >= deadline)
 	{
