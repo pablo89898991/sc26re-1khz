@@ -69,6 +69,22 @@ static bool report_has_activity(const struct controller_report *report)
 #define BLE_PAIR_HOLD_MS 2500
 static bool ble_chord_handled; /* this boot: the chord already chimed, skip the power-on chime */
 
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+/* diagnostics (puck test build): report loop timing, read once a second by transport_esb.c:
+ * passes, work (us, pass minus wait), send (us), wait (us), longest work (us) */
+volatile uint32_t loopdbg[5];
+static inline uint32_t loopdbg_us(void)
+{
+	volatile uint32_t *demcr = (volatile uint32_t *)0xE000EDFCu, *ctrl = (volatile uint32_t *)0xE0001000u;
+
+	if((*demcr & (1U << 24)) == 0U || (*ctrl & 1U) == 0U)
+	{
+		*demcr |= 1U << 24;
+		*ctrl |= 1U;
+	}
+	return *(volatile uint32_t *)0xE0001004u / 64U;
+}
+#endif
 /*
  * X instead of B (X + RB / X + LB, v51.20): the same slot, and held to the second chime it
  * pairs the slot's Xbox pad (a second Bluetooth device next to the Steam pad, as over USB and
@@ -1032,7 +1048,13 @@ int main(void)
 			}
 
 			boot_crumb(3);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			uint32_t ld_s = loopdbg_us();
+#endif
 			err = transport_send(&current);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			loopdbg[2] += loopdbg_us() - ld_s;
+#endif
 			boot_crumb(4);
 			if(err && err != -ENOTCONN)
 			{
@@ -1052,7 +1074,24 @@ int main(void)
 		}
 
 		boot_crumb(5);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+		static uint32_t ld_pass;
+		uint32_t ld_w0 = loopdbg_us();
+
+		if(ld_pass != 0U)
+		{
+			uint32_t work = ld_w0 - ld_pass;
+
+			loopdbg[0]++;
+			loopdbg[1] += work;
+			loopdbg[4] = MAX(loopdbg[4], work);
+		}
+#endif
 		hardware_wait_for_change();
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+		ld_pass = loopdbg_us();
+		loopdbg[3] += ld_pass - ld_w0;
+#endif
 		boot_crumb(6);
 		watchdog_feed();
 		boot_guard_loop();
