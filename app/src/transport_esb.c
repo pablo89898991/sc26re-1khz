@@ -1509,8 +1509,8 @@ int transport_esb_send(const struct controller_report *report)
 		ARG_UNUSED(z);
 		/* loop timing (main.c loopdbg), averaged per pass, once a second */
 		{
-			extern volatile uint32_t loopdbg[5];
-			static int16_t lp, lw, ls, lwt, lmax;
+			extern volatile uint32_t loopdbg[10];
+			static int16_t lp, lw, ls, lsc, lrm, lf, lm;
 			static uint32_t ld_win;
 
 			if(ld_win != win_start)
@@ -1521,23 +1521,29 @@ int transport_esb_send(const struct controller_report *report)
 				lp = (int16_t)loopdbg[0];
 				lw = (int16_t)(loopdbg[1] / n);
 				ls = (int16_t)(loopdbg[2] / n);
-				lwt = (int16_t)(loopdbg[3] / n);
-				lmax = (int16_t)MIN(loopdbg[4], 32767U);
-				loopdbg[0] = loopdbg[1] = loopdbg[2] = loopdbg[3] = loopdbg[4] = 0U;
+				lsc = (int16_t)(loopdbg[5] / n);
+				lrm = (int16_t)(loopdbg[6] / n);
+				lf = (int16_t)MIN(loopdbg[7] / 10U, 32767U); /* IMU thread, 10 us per second */
+				lm = (int16_t)MIN(loopdbg[8] / 10U, 32767U);
+				for(int i = 0; i < 10; i++)
+				{
+					loopdbg[i] = 0U;
+				}
 			}
-			/* accel: frames from the Puck, loop passes, average work (us); gyro: average send,
-			 * average wait, longest work (us); quaternion: Puck rx 0x40, rx 0x42, USB ok 0x42,
-			 * pad reports built here */
+			/* accel: frames from the Puck, loop passes, work per pass (us); gyro: send, scan,
+			 * remapper per pass (us); quaternion: IMU thread gyro mouse feed and its mouse sends
+			 * (10 us per second), Puck rx 0x40, rx 0x42 */
 			dbg_report.accel_x = w;
 			dbg_report.accel_y = lp;
 			dbg_report.accel_z = lw;
 			dbg_report.gyro_x = ls;
-			dbg_report.gyro_y = lwt;
-			dbg_report.gyro_z = lmax;
-			dbg_report.gyro_quat_w = (int16_t)puck_ctr[0];
-			dbg_report.gyro_quat_x = (int16_t)puck_ctr[1];
-			dbg_report.gyro_quat_y = (int16_t)puck_ctr[3];
-			dbg_report.gyro_quat_z = y;
+			dbg_report.gyro_y = lsc;
+			dbg_report.gyro_z = lrm;
+			dbg_report.gyro_quat_w = lf;
+			dbg_report.gyro_quat_x = lm;
+			dbg_report.gyro_quat_y = (int16_t)puck_ctr[0];
+			dbg_report.gyro_quat_z = (int16_t)puck_ctr[1];
+			ARG_UNUSED(y);
 		}
 	}
 	report = &dbg_report;

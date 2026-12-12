@@ -2237,8 +2237,15 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			/* the physical buttons: the remapper hides mapped and (with "unbound
 			 * inputs do nothing") unbound ones from the stored state, which
 			 * switched off a gyro activation by stick touch, grip or a back button */
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			extern volatile uint32_t loopdbg[10];
+			uint32_t ld_f = *(volatile uint32_t *)0xE0001004u;
+#endif
 			gyro_mouse_feed(gm_dps, gm_have_state ? remap_raw_buttons() : 0U,
 			                gm_last_us ? (float)(now_us - gm_last_us) * 1e-6f : 0.001f);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			loopdbg[7] += (*(volatile uint32_t *)0xE0001004u - ld_f) / 64U;
+#endif
 			gm_last_us = now_us;
 		}
 		if(transport_usb_state_reports_allowed() && imu_paces_usb() &&
@@ -2280,10 +2287,17 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			uint32_t period = k_us_to_ticks_floor32(
 			    1000000U / (uint32_t)MAX(sc26re_cfg_get(SC26RE_CFG_GM_RATE_WL), 125) - 300U);
 
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			extern volatile uint32_t loopdbg[10];
+			uint32_t ld_m = *(volatile uint32_t *)0xE0001004u;
+#endif
 			if(now - gm_wl_last >= period && gyro_mouse_has_counts() && imu_send_mouse())
 			{
 				gm_wl_last = now;
 			}
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			loopdbg[8] += (*(volatile uint32_t *)0xE0001004u - ld_m) / 64U;
+#endif
 			hardware_signal_input_changed();
 		}
 	}

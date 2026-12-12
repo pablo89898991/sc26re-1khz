@@ -72,7 +72,7 @@ static bool ble_chord_handled; /* this boot: the chord already chimed, skip the 
 #if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
 /* diagnostics (puck test build): report loop timing, read once a second by transport_esb.c:
  * passes, work (us, pass minus wait), send (us), wait (us), longest work (us) */
-volatile uint32_t loopdbg[5];
+volatile uint32_t loopdbg[10]; /* + [5] scan, [6] remapper, [7] IMU thread gyro mouse feed, [8] its mouse sends (us sums) */
 static inline uint32_t loopdbg_us(void)
 {
 	volatile uint32_t *demcr = (volatile uint32_t *)0xE000EDFCu, *ctrl = (volatile uint32_t *)0xE0001000u;
@@ -814,7 +814,13 @@ int main(void)
 		uint32_t perf_c0 = k_cycle_get_32();
 #endif
 		boot_crumb(1);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+		uint32_t ld_sc = loopdbg_us();
+#endif
 		hardware_read_report(&current);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+		loopdbg[5] += loopdbg_us() - ld_sc;
+#endif
 		boot_crumb(2);
 #ifdef CONFIG_IBEX_HWTEST
 		uint32_t perf_c1 = k_cycle_get_32();
@@ -954,7 +960,13 @@ int main(void)
 #ifdef CONFIG_IBEX_HWTEST
 			uint32_t perf_c2 = k_cycle_get_32();
 #endif
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			uint32_t ld_r = loopdbg_us();
+#endif
 			remap_process(&current, remap_last_us ? (float)(remap_now_us - remap_last_us) * 1e-6f : 0.001f);
+#if CONFIG_IBEX_ESB_DEBUG_IN_QUAT
+			loopdbg[6] += loopdbg_us() - ld_r;
+#endif
 #ifdef CONFIG_IBEX_HWTEST
 			/* loop timing for sc26re/perf: the wait + scan, the remapper pass */
 			hwtest_perf(k_cyc_to_us_floor32(perf_c1 - perf_c0), k_cyc_to_us_floor32(k_cycle_get_32() - perf_c2),
