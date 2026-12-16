@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-16a</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-16b</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -132,7 +132,7 @@
   </div>
 </div>
 <div class="wrap">
-  <nav class="views"><button class="view on" data-v="map">Buttons &amp; profiles</button><button class="view" data-v="gyro">Gyro &amp; gyro mouse</button><button class="view" data-v="ctl">Controller settings</button><button class="view" data-v="cal">Calibration</button><button class="view" data-v="ovl">Overlay</button><button class="view" data-v="help">How it works</button></nav>
+  <nav class="views"><button class="view on" data-v="map">Buttons &amp; profiles</button><button class="view" data-v="gyro">Gyro &amp; gyro mouse</button><button class="view" data-v="ctl">Controller settings</button><button class="view" data-v="cal">Calibration</button><button class="view" data-v="ovl">Overlay</button><button class="view" data-v="stock">Stock settings</button><button class="view" data-v="help">How it works</button></nav>
 
   <section id="v_map">
     <div class="panel">
@@ -178,11 +178,10 @@
       <div class="cards" style="margin-top:12px">
         <div class="card wide"><h3>Gyro on from power-on (for adapters, e.g. Brook)</h3>
           <p class="note cardnote">Valve's firmware remembers the gyro mode Steam set last and starts with the gyro on; adapters such as the Brook Wingman read the gyro but never switch it on. After a flash with “keep settings” unticked that memory is gone and the gyro stays off on the adapter. <b>Turn on</b> stores the gyro mode in the controller, as Valve's firmware does, with the gyro settings Steam uses (the sensor's still threshold 0: with the factory 100 a slow turn is taken for drift and the aim pulls back): it starts with the gyro on from then on, also after power-off (a little more battery without Steam). <b>Turn off</b> stores “off” again (the gyro waits for the host); the threshold stays 0. The same as in the report meter.</p>
+          <p class="note cardnote">Stock IMU (the motion sensor as Valve's firmware runs it) is on the <b>Stock settings</b> tab.</p>
           <div class="tools"><button class="primary" id="imuBootOn">Turn on</button><button id="imuBootOff">Turn off</button></div>
           <p class="note cardnote" id="imuBootSt"></p>
-          <p class="note cardnote"><b>Stock IMU</b> runs the motion sensor as Valve's firmware does: gyro and accelerometer at 250 Hz, the controller's orientation at 240 Hz, 250 reports/s, without this firmware's gyro extras (1 kHz reads, filters, dead bands, gyro range, automatic calibration; the gyro mouse does not work). For adapters that pull the aim back or misbehave with the 1 kHz data. Takes effect after the controller is switched off and on again.</p>
-          <div class="tools"><label><input type="checkbox" id="imuStock"> Stock IMU (as Valve's firmware)</label></div>
-          <p class="note cardnote" id="imuStockSt"></p></div>
+</div>
         <div class="card wide"><h3>Gyro → right stick: measure the game</h3>
           <p class="note cardnote">For games without mouse support. The controller pushes the right stick by itself while you watch the camera; from that the page works out the game’s <b>dead zone</b>, <b>turn speed</b>, <b>response curve</b> and <b>acceleration</b> and sets <b>gyro as joystick</b> so the camera follows the gyro like a mouse (1:1). Steam Input’s own stick settings are measured too, so keep them as you will play.<br>
           Each step: press its button here → switch to the game (camera free, standing still) → press <b>A</b> on the controller to start → follow the step → <b>B</b> cancels. A and B do not reach the game during a step. Look at a landmark in the middle of the screen before each turn.</p>
@@ -258,6 +257,29 @@
       <h3 style="margin:0 0 6px">Slice names</h3>
       <p class="note">By default a slice shows what it does (its first action). Give it your own name here (“Grenade”, “Map”…): saved in this browser, for <b id="ovProf"></b>. A slice of a layer profile takes the layer’s name.</p>
       <div id="ovLabels"></div>
+    </div>
+  </section>
+
+  <section id="v_stock" hidden>
+    <div class="panel">
+      <p class="note" style="margin:0 0 10px">Each switch makes one part of the controller work as in Valve's firmware, without this firmware's extras for it. Everything else (1 kHz reports, the remapper, the other parts) stays as it is. Stored in the controller at once.</p>
+      <div class="cards">
+        <div class="card wide"><h3>Stock IMU</h3>
+          <p class="note cardnote"><b>Stock IMU</b> runs the motion sensor as Valve's firmware does: gyro and accelerometer at 250 Hz, the controller's orientation at 240 Hz, 250 reports/s, without this firmware's gyro extras (1 kHz reads, filters, dead bands, gyro range, automatic calibration; the gyro mouse does not work). For adapters that pull the aim back or misbehave with the 1 kHz data. Takes effect after the controller is switched off and on again.</p>
+          <div class="tools"><label><input type="checkbox" id="imuStock"> Stock IMU (as Valve's firmware)</label></div>
+          <p class="note cardnote" id="imuStockSt"></p>
+        </div>
+        <div class="card wide"><h3>Stock trackpads</h3>
+          <p class="note cardnote">The trackpads as Valve's firmware runs them: a reading every 4 ms (250/s), the smoothing filter at a fixed 250/s, and Steam's own smoothing, click and noise settings. The Trackpads settings under Controller settings (smoothing, reading rate, click and noise) are ignored while this is on. For trackpads that feel different from the stock firmware in Steam Input (speed, sliding, trackball). Works at once (firmware v51.22+).</p>
+          <div class="tools"><label><input type="checkbox" id="tpStock"> Stock trackpads (as Valve's firmware)</label></div>
+          <p class="note cardnote" id="tpStockSt"></p>
+        </div>
+        <div class="card wide"><h3>Stock grip sensors</h3>
+          <p class="note cardnote">The grip touch sensors as Valve's firmware: without this firmware's hands-off drift tracking (Grip drift tracking under Controller settings, Touch sensors, is ignored while this is on). Works at once (firmware v51.22+).</p>
+          <div class="tools"><label><input type="checkbox" id="gripStock"> Stock grip sensors (as Valve's firmware)</label></div>
+          <p class="note cardnote" id="gripStockSt"></p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -584,7 +606,7 @@ function picture(){
 function gyroSummary(){ const e=document.getElementById("g_gm_output"), a=document.getElementById("g_gm_act_button");
   if(!e||!e.options.length||e.selectedIndex<0) return "gyro, gyro mouse / joystick →";
   return e.options[e.selectedIndex].text+(a&&a.selectedIndex>=0?" · "+a.options[a.selectedIndex].text:"")+" →"; }
-function showView(v){ document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.dataset.v===v)); for(const k of ["map","gyro","ctl","cal","ovl","help"]) $("#v_"+k).hidden=k!==v; window.scrollTo(0,0); ovShown(v==="ovl"); }
+function showView(v){ document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.dataset.v===v)); for(const k of ["map","gyro","ctl","cal","ovl","stock","help"]) $("#v_"+k).hidden=k!==v; window.scrollTo(0,0); ovShown(v==="ovl"); }
 function render(){
   buildTabs(); updXbWarn();
   $("#pname").value=nameOf(prof[cur]); $("#block").checked=(prof[cur][17]&1)!==0;
@@ -1103,7 +1125,7 @@ $("#connect").onclick=async()=>{
       if(!devs.includes(d)){ devs.push(d); d.addEventListener("inputreport",onReport); } }
     $("#status").textContent=devs.length?"connected — waiting for the controller…":"no device selected";
     for(let i=0;i<40&&devs.length>1&&!ctlDev;i++) await new Promise(r=>setTimeout(r,50));
-    await refreshState(); await readAll(); await gyRead(); await lvRead(); await calRead(); await imuStockRead();
+    await refreshState(); await readAll(); await gyRead(); await lvRead(); await calRead(); await imuStockRead(); await stockSwRead();
   }catch(e){ $("#status").innerHTML=`<span class="err">${e.message}</span>`; }
 };
 navigator.hid&&navigator.hid.addEventListener("disconnect",e=>{ devs=devs.filter(d=>d!==e.device); if(ctlDev===e.device) ctlDev=null; $("#status").textContent=devs.length?"":"disconnected"; $("#status").className="chip"; btXbox=null; updXbPair(); });
@@ -1704,6 +1726,16 @@ $("#imuStock").onchange=async e=>{ const st=$("#imuStockSt"), v=e.target.checked
   try{ await cfgSet("imu_stock",v); const back=await cfgGet("imu_stock");
     st.innerHTML=back===v?`<span class="ok">stored — switch the controller off and on again: ${v?"stock IMU":"this firmware's IMU (1 kHz)"} from then on</span>`:`<span class="warn">sent, but it reads back ${back} — try again</span>`;
   }catch(err){ st.innerHTML=`<span class="err">${err.message}</span>`; } };
+/* stock trackpads / grip sensors (sc26re/tp_stock, sc26re/grip_stock, firmware v51.22+): at once, stored */
+async function stockSwRead(){
+  for(const [id,n] of [["tpStock","tp_stock"],["gripStock","grip_stock"]]){ const st=$("#"+id+"St");
+    try{ const v=await cfgGet(n); if(v===null){ $("#"+id).disabled=true; st.innerHTML='<span class="warn">this firmware does not have it (v51.22+)</span>'; continue; }
+      $("#"+id).disabled=false; $("#"+id).checked=v===1; st.textContent=v===1?"on (stored)":""; }catch(e){} } }
+for(const [id,n,what] of [["tpStock","tp_stock","stock trackpads"],["gripStock","grip_stock","stock grip sensors"]])
+  $("#"+id).onchange=async e=>{ const st=$("#"+id+"St"), v=e.target.checked?1:0;
+    try{ await cfgSet(n,v); const back=await cfgGet(n);
+      st.innerHTML=back===v?`<span class="ok">stored — ${v?what+" on":"this firmware's "+(n==="tp_stock"?"trackpads":"grip sensors")+" again"}</span>`:`<span class="warn">sent, but it reads back ${back} — try again</span>`;
+    }catch(err){ st.innerHTML=`<span class="err">${err.message}</span>`; } };
 $("#imuBootOn").onclick=()=>imuBoot(0x04|0x08|0x10);
 $("#imuBootOff").onclick=()=>imuBoot(0);
 async function gyCrvSaveG(){ if(!fwCrv||!crvDirtyG) return true; const ok=await crvWrite(CRV_G); if(ok) crvDirtyG=false; return ok; }
@@ -1777,8 +1809,8 @@ gyBuild(); gyCrvRender();
 const LV=[
  ["Triggers",[["trig_click","Click point","% of travel for the digital click (full pull)"],["trig_deadzone","Released dead zone","% of travel that still reads 0"],["trig_filter","Smoothing","0 off, 1 light … 4 strong"]]],
  ["Reports and IMU",[["report_rate","Report rate","Hz: 1000, 500 or 250 (buttons always instant)"],["gyro_avg","Gyro averaging","1 = newest sample, 2 = average of 2 (less noise, +0.25 ms)"],["imu_pace","IMU read timing (USB)","0 = USB frame start (default), 1 = after the PC fetched, 2 = 1 ms timer"],["imu_i2c_khz","IMU bus speed","kHz, 400 standard … 800 faster"]]],
- ["Trackpads",[["tp_smoothing","Smoothing","filters finger jitter: 0 = off (rawest) · 5 = Valve stock · 10 = smoothest (a little more delay on slow moves). “Steam” ticked = automatic (5)"],["tp_rate","Reading rate","ms between trackpad readings: 1 = fastest, ~305/s (default) · 2 = 2 ms · 4 = Valve stock, 250/s. Pick 4 if the pads feel different in Steam Input (sensitivity, sliding). Takes effect immediately (v51.14+)"],["tp_click","Click pressure","how hard you must press for a pad click: 0 … 300, higher = harder. “Steam” ticked = follows Steam (stock 150)"],["tp_noise","Noise threshold","how strong a touch must be to count: 0 … 4000, higher = ignores light or accidental touches. “Steam” ticked = follows Steam (stock 250)"]]],
- ["Touch sensors",[["cap:0","Stick touch on (capsense)","raw value for a thumb touch; higher = less sensitive (default 720)"],["cap:1","Stick touch off","must be below “on” (default 80 % of on)"],["cap:2","Grip touch on (gripsense)","raw grip value for a touch (default 900)"],["grip_drift","Grip drift tracking","% of the grip touch level that may be taken as hands-off drift (default 60, 0 = off). Fixes grips that turn on and stay on after some play (v51.4+)"]]],
+ ["Trackpads",[["tp_smoothing","Smoothing","ignored while Stock trackpads is on (Stock settings) · filters finger jitter: 0 = off (rawest) · 5 = Valve stock · 10 = smoothest (a little more delay on slow moves). “Steam” ticked = automatic (5)"],["tp_rate","Reading rate","ignored while Stock trackpads is on · ms between trackpad readings: 1 = fastest, ~305/s (default) · 2 = 2 ms · 4 = Valve stock, 250/s. Pick 4 if the pads feel different in Steam Input (sensitivity, sliding). Takes effect immediately (v51.14+)"],["tp_click","Click pressure","how hard you must press for a pad click: 0 … 300, higher = harder. “Steam” ticked = follows Steam (stock 150)"],["tp_noise","Noise threshold","how strong a touch must be to count: 0 … 4000, higher = ignores light or accidental touches. “Steam” ticked = follows Steam (stock 250)"]]],
+ ["Touch sensors",[["cap:0","Stick touch on (capsense)","raw value for a thumb touch; higher = less sensitive (default 720)"],["cap:1","Stick touch off","must be below “on” (default 80 % of on)"],["cap:2","Grip touch on (gripsense)","raw grip value for a touch (default 900)"],["grip_drift","Grip drift tracking","ignored while Stock grip sensors is on (Stock settings) · % of the grip touch level that may be taken as hands-off drift (default 60, 0 = off). Fixes grips that turn on and stay on after some play (v51.4+)"]]],
  ["Haptics and sounds",[["haptic_gain","Haptics volume","dB, −24 … +6"],["trig_haptic","Trigger haptics on","0 = the grips · 1 = the trackpads (Valve) · 2 = both — Steam's trigger haptics and the firmware's below, whatever you touch (v51.4+)"],["trig_fw_haptic","Firmware trigger haptics","without Steam: 0 off · 1 tick · 2 click · 3 strong, when a trigger reaches the point below (v51.4+)"],["trig_fw_point","…at","% of trigger travel (default 85)"],["chime","Power-on chime",""],["drop_scream","Drop: scream chance","% per drop"],["drop_meow","Drop: meow chance","% per drop (scream + meow ≤ 100)"]]],
  ["Power and LED",[["led_brightness","LED brightness","%"],["auto_off","Auto power-off","minutes without input, 0 = never"],["link_lost_off","Off when the Puck / BT host is gone","minutes, 0 = never"],["remap_boot","Remapper at power-on","0 = as it was last (Steam + Menu) · 1 = always off, the controller starts in Steam mode (v51.4+)"]]],
 ];

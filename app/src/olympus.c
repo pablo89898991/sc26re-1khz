@@ -436,7 +436,8 @@ static int16_t grip_raw_for_source_state(int16_t raw)
 static int32_t grip_drift_update(struct olympus_pad_state *state, int32_t value,
                                  int32_t touch, int32_t release)
 {
-	int32_t cap_pct = sc26re_cfg_get(SC26RE_CFG_GRIP_DRIFT);
+	/* stock grips: no drift tracking, as Valve's firmware */
+	int32_t cap_pct = sc26re_cfg_get(SC26RE_CFG_GRIP_STOCK) == 1 ? 0 : sc26re_cfg_get(SC26RE_CFG_GRIP_DRIFT);
 	int64_t now = k_uptime_get();
 	int32_t cap_x16, rest, dt;
 
@@ -1033,7 +1034,9 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	*x = normalized_to_axis(normalized_x);
 	*y = invert_axis(normalized_to_axis(normalized_y));
 
-	int16_t smoothing = sc26re_cfg_get(SC26RE_CFG_TP_SMOOTHING);
+	/* stock trackpads: Steam's smoothing, the filter at the stock 250/s */
+	const bool tp_stock = sc26re_cfg_get(SC26RE_CFG_TP_STOCK) == 1;
+	int16_t smoothing = tp_stock ? SC26RE_CFG_AUTO : sc26re_cfg_get(SC26RE_CFG_TP_SMOOTHING);
 	bool euro_on = smoothing == SC26RE_CFG_AUTO ?
 	                   registry_setting_or_default(SETTING_TRACKPAD_FILT_CTRL, 1) != 0 :
 	                   smoothing > 0;
@@ -1044,7 +1047,7 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 		uint32_t now = k_cycle_get_32();
 		float rate_hz = OLYMPUS_EURO_DEFAULT_RATE_HZ;
 
-		if(state->euro_x.primed)
+		if(state->euro_x.primed && !tp_stock)
 		{
 			uint32_t us = k_cyc_to_us_floor32(now - state->euro_last_cycles);
 
@@ -1433,7 +1436,8 @@ static uint16_t olympus_applied_period = CONFIG_IBEX_OLYMPUS_FRAME_PERIOD_MS;
 
 static void olympus_apply_frame_period(void)
 {
-	uint16_t want = (uint16_t)sc26re_cfg_get(SC26RE_CFG_TP_RATE);
+	/* stock trackpads: Valve's 4 ms frames (250/s) */
+	uint16_t want = sc26re_cfg_get(SC26RE_CFG_TP_STOCK) == 1 ? 4U : (uint16_t)sc26re_cfg_get(SC26RE_CFG_TP_RATE);
 
 	if(want == olympus_applied_period || want < 1U || want > 4U)
 	{

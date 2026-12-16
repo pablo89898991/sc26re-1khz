@@ -111,6 +111,8 @@ enum sc26re_cfg_id
 	SC26RE_CFG_BT_SLOT,        /* Bluetooth slot used last: 0 right (B + RB), 1 left (B + LB) */
 	SC26RE_CFG_TP_RATE,        /* trackpad (Olympus) frame period in ms: 1 fast (~305/s), 2, 4 stock (~250/s) */
 	SC26RE_CFG_IMU_STOCK,      /* IMU as the stock firmware runs it (for adapters such as the Brook), from the next power-on: 1 on */
+	SC26RE_CFG_TP_STOCK,       /* trackpads as the stock firmware runs them: 250 frames/s, One Euro at a fixed 250/s, Steam's smoothing / click / noise (1 on) */
+	SC26RE_CFG_GRIP_STOCK,     /* grip touch sensors as the stock firmware: no hands-off drift tracking (1 on) */
 	SC26RE_CFG_COUNT,
 };
 
