@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-12d</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-16a</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -310,6 +310,7 @@
       <p><b>Steam Input layouts</b>: Steam Input community layouts straight from Steam: paste the link (in Steam, right-click the layout → copy the link, <code>steam://controllerconfig/…</code>) or its number; “Load from Steam” opens the import, “Save .vdf” saves the file. It needs SC26RE-1kHz Companion running on the computer, or the remapper opened from the app. “Import Steam Input” reads a Steam controller configuration (<code>.vdf</code> — Steam keeps yours in <code>Steam\steamapps\common\Steam Controller Configs\&lt;id&gt;\config\&lt;app&gt;\</code>). Each action set or action layer can go into one of the 4 profiles; mode shifts, long / double / start / release presses, toggle, turbo, delays, haptics, stick and trackpad modes, radial menus, mouse regions, triggers, LED and gyro settings come along. Layouts made for a game’s own Steam Input API use “game actions”: pick the key each one has in the game’s settings (keys the game itself names are filled in). Steam commands (screenshot, overlay, on-screen keyboard) are listed and skipped. “Export Steam Input” writes all 4 profiles as one <code>.vdf</code> for Steam (profiles used as layers become action layers); macros, mouse-move actions, gyro tilt and gyro mouse region have no Steam equivalent and are named when left out.</p>
       <h3>Gyro</h3>
       <p>Gyro settings, gyro as mouse (on/off: <b>Steam + View</b>) and gyro as a <b>joystick</b> (right or left stick, with dead zone, anti dead zone, full-deflection speed and response curve) are on the “Gyro &amp; gyro mouse” page, the same for every profile. The mouse also has a response curve and acceleration (off by default, so the real-world sensitivity stays 1:1).</p>
+      <p><b>Two sets of dead bands.</b> The <b>Dead bands</b> under Gyro calibration act only on the gyro in the pad report, the one Steam Input and games read; the full calibration sets them from the gyro's noise at rest. The <b>Mouse dead bands</b> (Advanced) act only on the firmware's gyro mouse and gyro joystick, and only you set them (off by default), so a calibration never changes your aim. Neither set affects the other. <b>Copy to mouse dead bands</b> and <b>Copy to gyro dead bands</b> copy the values and soft / hard from one set to the other; then press Apply or Save.</p>
     </div>
   </section>
 </div>
@@ -1570,7 +1571,8 @@ const CARDS=()=>[
    ${one("gyro_deadzone")}${one("gyro_fsr","")}<p class="note warn" id="gyFsrWarn" hidden></p>${one("gyro_odr","")}${one("gyro_mode","")}</div>`,
  `<div class="card"><h3>Gyro calibration</h3>
    ${one("gyro_auto_cal")}${one("gyro_chord_mode","")}${one("gyro_band_soft","soft = no jump at the edge")}
-   ${row("Dead bands","°/s, 0 and 0 = off",bandRows([["band:x","Pitch"],["band:z","Yaw"],["band:y","Roll"]]))}
+   ${row("Dead bands","°/s, 0 and 0 = off · only the gyro in the pad report (Steam Input, games); the gyro mouse has its own (Advanced)",bandRows([["band:x","Pitch"],["band:z","Yaw"],["band:y","Roll"]]))}
+   <div class="tools"><button id="tBandToMouse" class="ghost">Copy to mouse dead bands</button></div>
    <div class="tools"><button id="tCal">Calibrate drift</button><button id="tFull">Full calibration (+ dead bands)</button><button id="tReset">Reset to factory</button></div></div>`,
  `<div class="card"><h3>Gyro — activation and axes</h3>
    ${row("Gyro works","button or touch sensor, and how",ctlHtml("gm_act_button")+ctlHtml("gm_act_mode"))}
@@ -1597,9 +1599,18 @@ const CARDS=()=>[
    ${one("gm_qt_ms")}</div>`,
  `<details class="card"><summary>Advanced (mouse rates, mouse dead bands)</summary>
    ${one("gm_rate","")}${one("gm_rate_wl","")}${one("gm_band_soft","")}
-   ${row("Mouse dead bands","°/s, 0 and 0 = off (default)",bandRows([["gmb:p","Pitch"],["gmb:y","Yaw"],["gmb:r","Roll"]]))}</details>`,
+   ${row("Mouse dead bands","°/s, 0 and 0 = off (default) · only the gyro mouse / joystick; the gyro in the pad report (Steam Input) uses the Dead bands under Gyro calibration",bandRows([["gmb:p","Pitch"],["gmb:y","Yaw"],["gmb:r","Roll"]]))}
+   <div class="tools"><button id="tMouseToBand" class="ghost">Copy to gyro dead bands</button></div></details>`,
 ];
-function gyBuild(){ $("#gyCards").innerHTML=CARDS().join(""); }
+function gyBuild(){ $("#gyCards").innerHTML=CARDS().join("");
+  /* copy dead bands between the gyro (pad report) and the gyro mouse, soft / hard too; the page shows
+   * both on the same axes and signs (roll already flipped for the pad report), so the boxes copy as they are */
+  const BANDPAIRS=[["band:x","gmb:p"],["band:z","gmb:y"],["band:y","gmb:r"]];
+  const copyBands=(toMouse)=>{
+    for(const [g,m] of BANDPAIRS) for(const e of ["_lo","_hi"]){ const from=gyEl(`g_${toMouse?g:m}${e}`), to=gyEl(`g_${toMouse?m:g}${e}`); if(from&&to) to.value=from.value; }
+    const sf=gyEl(toMouse?"g_gyro_band_soft":"g_gm_band_soft"), st=gyEl(toMouse?"g_gm_band_soft":"g_gyro_band_soft"); if(sf&&st) st.value=sf.value;
+    $("#gyStatus").innerHTML=`<span class="warn">copied to the ${toMouse?"mouse":"gyro"} dead bands — press Apply or Save</span>`; };
+  $("#tBandToMouse").onclick=()=>copyBands(true); $("#tMouseToBand").onclick=()=>copyBands(false); }
 /* custom gyro curves (firmware v51.7+): global (slot g) or, with “this profile only”, the profile's */
 const gyCrvSlot=()=>document.getElementById("gyScope")&&$("#gyScope").value==="p"?cur:CRV_G;
 function gyCrvChanged(){ if(gyCrvSlot()===CRV_G){ crvDirtyG=true; $("#gyStatus").innerHTML='<span class="warn">curve changed — press Apply or Save</span>'; } else setDirty(); }

@@ -21,6 +21,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 - **Xbox pad (XInput)** for games that read it, with rumble back to the controller: over the USB cable, over the Puck once the Puck is patched with the [Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html)'s XInput option, and **over Bluetooth** as a second device, "Xbox Wireless Controller", next to the Steam pad (v51.20+). Windows' own Xbox drivers take it. **Pad output** chooses Steam Controller only, Xbox only, or Steam + Xbox (both pads; the Xbox pad gets only the "Xbox …" actions you bind).
 - Button modes (hold, double tap, turbo, toggle), shifts, layers, macros, response curves for the sticks and the gyro.
 - **Gyro mouse / joystick**: activation by a button or by touching a stick, real-world sensitivity with a 360° calibration, flick stick.
+- **Two sets of gyro dead bands**: the ones under Gyro calibration (set by the full calibration) act only on the gyro Steam Input and games read; the Mouse dead bands (Advanced) act only on the firmware's gyro mouse / joystick. The remapper copies one set to the other with one button.
 - **Accelerometer**: tilt as a stick or as buttons, and motion gestures (jabs, jolts, shake).
 - **Steam Input layouts**: import a `.vdf` file or a community layout straight from its `steam://controllerconfig/...` link, and export your profiles back to Steam Input.
 

@@ -1,8 +1,13 @@
-## SC26RE-1kHz Companion 1.6.1 for Windows and Linux
+## SC26RE-1kHz Companion 1.6.2 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing.
 
-**New in 1.6.1: the remapper as in firmware v51.21**
+**New in 1.6.2: the two sets of gyro dead bands explained, and copied with one button**
+- Gyro page: the **Dead bands** under Gyro calibration now say they act only on the gyro Steam Input and games read, and the **Mouse dead bands** (Advanced) that they act only on the firmware's gyro mouse / joystick.
+- **Copy to mouse dead bands** and **Copy to gyro dead bands** copy the values and soft / hard from one set to the other (then Apply or Save).
+- **How it works** tab: a new paragraph on the two sets under Gyro. No new firmware needed.
+
+**From 1.6.1: the remapper as in firmware v51.21**
 - **How it works** tab: a new section **Gyro mouse over the Puck**, on how the gyro mouse and the pad share the Puck (the pad fills the gaps between mouse reports, up to 250 a second; needs firmware v51.21).
 
 **From 1.6.0: SC2 Overlay is now SC26RE-1kHz Companion**
