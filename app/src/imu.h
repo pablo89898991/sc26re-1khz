@@ -43,6 +43,9 @@ void imu_band_measure_result(int16_t lo[3], int16_t hi[3], int16_t margin);
 
 /* full gyro calibration (chord or report meter), run by the main loop */
 void imu_request_full_cal(void);
+/* desktop Companion app: heartbeat ("sc26re/companion"), and whether it is running */
+void imu_companion_heartbeat(void);
+bool imu_companion_active(void);
 bool imu_take_full_cal_request(void);
 /* progress for the meter: 0 idle, 1..5 steps, 6 done, 7 failed */
 void imu_set_full_cal_step(uint8_t step);

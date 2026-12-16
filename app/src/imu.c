@@ -558,6 +558,32 @@ static void load_cached_imu_report(struct controller_report *report)
  * report carries no gyro/accel and an identity quaternion (the timestamp
  * still moves, so report freshness stays visible).
  */
+/*
+ * Companion mode (v51.22): while the desktop Companion app says it runs (a heartbeat at least
+ * every IMU_COMPANION_TIMEOUT_MS), the gyro mouse movement does not go out as mouse reports but
+ * rides in the pad report, which hides the motion data while the gyro mouse is on anyway:
+ * accel X / Y carry the running total of the mouse counts (int16, wrapping), accel Z the marker
+ * IMU_COMPANION_MARK. The Companion moves the cursor from these totals at its own rate (it fills
+ * the time between reports from the last speed). No heartbeat for that long: back to mouse reports.
+ */
+#define IMU_COMPANION_TIMEOUT_MS 600U
+#define IMU_COMPANION_MARK       0x5C26
+static atomic_t companion_seen_ms;
+static volatile int16_t companion_sum_x;
+static volatile int16_t companion_sum_y;
+
+void imu_companion_heartbeat(void)
+{
+	atomic_set(&companion_seen_ms, (atomic_val_t)(k_uptime_get_32() | 1U));
+}
+
+bool imu_companion_active(void)
+{
+	const uint32_t seen = (uint32_t)atomic_get(&companion_seen_ms);
+
+	return seen != 0U && k_uptime_get_32() - seen < IMU_COMPANION_TIMEOUT_MS;
+}
+
 static void hide_motion_if_mouse(struct controller_report *report)
 {
 	if(!gyro_mouse_active())
@@ -567,6 +593,12 @@ static void hide_motion_if_mouse(struct controller_report *report)
 	report->gyro_x = report->gyro_y = report->gyro_z = 0;
 	report->accel_x = report->accel_y = report->accel_z = 0;
 	fill_identity_quaternion_report(report);
+	if(imu_companion_active())
+	{
+		report->accel_x = companion_sum_x;
+		report->accel_y = companion_sum_y;
+		report->accel_z = IMU_COMPANION_MARK;
+	}
 }
 
 #if IMU_HAS_DEVICE
@@ -1844,6 +1876,20 @@ static bool imu_send_mouse(void)
 	int8_t dx, dy;
 	uint8_t m[5] = { 0 };
 
+	if(imu_companion_active())
+	{
+		/* the movement rides in the pad report (hide_motion_if_mouse) */
+		bool any = false;
+
+		while(gyro_mouse_take(&dx, &dy))
+		{
+			companion_sum_x = (int16_t)(companion_sum_x + dx);
+			companion_sum_y = (int16_t)(companion_sum_y + dy);
+			gyro_mouse_note_sent(dx, dy);
+			any = true;
+		}
+		return any;
+	}
 	if(!gyro_mouse_take(&dx, &dy))
 	{
 		return false;
@@ -2280,7 +2326,8 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			uint32_t period = k_us_to_ticks_floor32(
 			    1000000U / (uint32_t)MAX(sc26re_cfg_get(SC26RE_CFG_GM_RATE_WL), 125) - 300U);
 
-			if(now - gm_wl_last >= period && gyro_mouse_has_counts() && imu_send_mouse())
+			if((imu_companion_active() || now - gm_wl_last >= period) && gyro_mouse_has_counts() &&
+			   imu_send_mouse())
 			{
 				gm_wl_last = now;
 			}

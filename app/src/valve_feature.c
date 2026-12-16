@@ -656,6 +656,12 @@ static int handle_feature_request(enum valve_feature_link link, const uint8_t *r
 			case VALVE_FEATURE_COMMIT_SETTING:
 				return valve_settings_commit(path);
 			case VALVE_FEATURE_DELETE_SETTING:
+				if(strcmp(path, "sc26re/companion") == 0)
+				{
+					/* the Companion app runs: gyro mouse movement in the pad report */
+					imu_companion_heartbeat();
+					return 0;
+				}
 				LOG_INF("%s delete setting %s", feature_link_name(link), path);
 				if(strcmp(path, "sc26re/gyro_reset") == 0)
 				{
