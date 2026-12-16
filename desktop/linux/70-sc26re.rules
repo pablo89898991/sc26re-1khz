@@ -6,3 +6,5 @@ KERNEL=="hidraw*", KERNELS=="*28DE:*", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"
 # the controller's bootloader serial port (28de:1005), used by the flasher
 SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="28de", MODE="0660", TAG+="uaccess"
+# 1.7 gyro mouse densify: the Companion's helper moves the cursor through a virtual mouse (uinput)
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"

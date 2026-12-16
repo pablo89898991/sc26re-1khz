@@ -119,6 +119,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 say "1/4  Checking tools"
 need=""
 command -v curl >/dev/null 2>&1 || need="$need curl"
+command -v cc >/dev/null 2>&1 || need="$need gcc"
 [ -f /etc/ssl/certs/ca-certificates.crt ] || need="$need ca-certificates"
 if [ -n "$need" ]; then
   echo "Installing:$need"

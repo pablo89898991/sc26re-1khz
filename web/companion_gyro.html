@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>SC26RE-1kHz Companion: gyro mouse densify</title>
+<script src="hidfeat.js"></script></head>
+<body>
+<p>This page runs hidden inside the SC26RE-1kHz Companion app (gyro mouse densify). It does nothing in a browser.</p>
+<script>
+/*
+ * Gyro mouse densify (Companion 1.7, firmware v51.22+):
+ * - tells the controller every 200 ms that the Companion runs ("sc26re/companion"); the controller then
+ *   puts the gyro mouse movement in the pad report instead of mouse reports, as running totals in
+ *   accel X / Y with the marker 0x5C26 in accel Z (only while the gyro mouse is on);
+ * - hands every such report's totals to the app, whose helper moves the cursor at the chosen rate.
+ * No heartbeat for 0.6 s (app closed, densify off): the controller goes back to mouse reports.
+ */
+const app = window.sc26reApp, VALVE = 0x28de, MARK = 0x5C26;
+let devs = [], active = null;
+function pathCmd(op, path) { const p = new TextEncoder().encode(path), b = new Uint8Array(63); b[0] = op; b[1] = p.length + 1; b.set(p, 2); return b; }
+const hasFeature1 = d => (d.collections || []).some(c => (c.featureReports || []).some(r => r.reportId === 1));
+function onReport(e) {
+  if (e.reportId !== 0x42 && e.reportId !== 0x45) return;
+  const v = e.data; if (v.byteLength < 39) return;
+  if (v.getInt16(37, true) === MARK) {
+    if (active && active !== e.device) return; /* one controller at a time */
+    active = e.device; app.gyroSample(v.getInt16(33, true), v.getInt16(35, true));
+  } else if (active === e.device) { active = null; app.gyroStop(); }
+}
+async function openAll() {
+  if (!navigator.hid) return;
+  for (const d of (await navigator.hid.getDevices()).filter(d => d.vendorId === VALVE)) {
+    try { if (!d.opened) await d.open(); if (!devs.includes(d)) { devs.push(d); d.addEventListener("inputreport", onReport); } } catch (e) {}
+  }
+}
+let beating = false;
+async function heartbeat() {
+  if (beating) return; beating = true;
+  const cmd = pathCmd(0xF0, "sc26re/companion");
+  for (const d of devs) {
+    if (!d.opened || !hasFeature1(d)) continue;
+    try { await Promise.race([d.sendFeatureReport(1, cmd), new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 150))]); } catch (e) {}
+  }
+  beating = false;
+}
+if (navigator.hid) {
+  navigator.hid.addEventListener("connect", openAll);
+  navigator.hid.addEventListener("disconnect", e => { devs = devs.filter(d => d !== e.device); if (active === e.device) { active = null; app.gyroStop(); } });
+}
+if (app && app.gyroSample) { openAll(); setInterval(openAll, 3000); setInterval(heartbeat, 200); heartbeat(); }
+</script>
+</body></html>

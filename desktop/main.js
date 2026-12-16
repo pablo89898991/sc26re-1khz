@@ -19,7 +19,7 @@ const KEY_ARRANGE = "CommandOrControl+Shift+F10";
 const KEY_SHOW = "CommandOrControl+Shift+F9";
 const LINUX = process.platform === "linux";
 
-let conf = { display: null, shown: true, updates: true, told: {}, fastGpu: true };
+let conf = { display: null, shown: true, updates: true, told: {}, fastGpu: true, densifyHz: 0 };
 try { conf = Object.assign(conf, JSON.parse(fs.readFileSync(CONF, "utf8"))); } catch (e) {}
 const saveConf = () => { try { fs.writeFileSync(CONF, JSON.stringify(conf)); } catch (e) {} };
 
@@ -258,6 +258,14 @@ function buildTray() {
     ...PAGES.map(([f, label]) => ({ label, click: () => openPage(f) })),
     { label: "Recenter the 3D controller", click: recenter },
     { label: "Show the overlay", type: "checkbox", checked: conf.shown, accelerator: KEY_SHOW, click: toggleShown },
+    { label: "Gyro mouse densify", submenu: [
+      { label: densifyLabel(), enabled: false },
+      { type: "separator" },
+      { label: "Off (the controller's own mouse reports)", type: "radio", checked: !conf.densifyHz, click: () => setDensify(0) },
+      ...DENSIFY_RATES.map(hz => ({ label: `${hz} Hz${hz === 2000 ? " (recommended)" : ""}`, type: "radio", checked: conf.densifyHz === hz, click: () => setDensify(hz) })),
+      { type: "separator" },
+      { label: "Needs firmware v51.22 or newer; the gyro mouse on (Steam + View)", enabled: false },
+    ] },
     { label: "Screen", submenu: displays.map((d, i) => ({ label: `Screen ${i + 1} (${d.size.width} × ${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ", main" : ""}`,
       type: "radio", checked: d.id === cur.id, click: () => { conf.display = d.id; saveConf(); placeOverlay(); } })) },
     ...(batt ? [{ label: batt.text, enabled: false }] : []),
@@ -269,7 +277,8 @@ function buildTray() {
     { type: "separator" },
     { label: "Quit", click: () => app.quit() },
   ]));
-  tray.setToolTip("SC26RE-1kHz Companion" + (editing ? " (arranging)" : "") + (batt ? "\n" + batt.text : ""));
+  tipBase = "SC26RE-1kHz Companion" + (editing ? " (arranging)" : "") + (batt ? "\n" + batt.text : "");
+  updTip();
 }
 
 /* Command line, for a desktop shortcut or a key binding where global hotkeys are not available (Wayland):
@@ -332,6 +341,67 @@ function steamConfigServer() {
   srv.listen(STEAMCFG_PORT, "127.0.0.1");
 }
 
+/*
+ * 1.7: gyro mouse densify. While on, a hidden page tells the controller (firmware v51.22+) that the
+ * Companion runs; the controller then sends the gyro mouse movement inside its pad reports, and the
+ * helper (densify/sc26re-densify) moves the cursor at conf.densifyHz, filling the time between reports
+ * from the last speed (like Steam Input's gyro_prediction). Off, closed or crashed: within 0.6 s the
+ * controller goes back to its own mouse reports.
+ */
+const DENSIFY_RATES = [1000, 2000, 4000];
+let gyroWin = null, densifyProc = null, densifyStat = null, densifyErr = null, densifyIn = null;
+function densifyBin() {
+  const exe = "sc26re-densify" + (process.platform === "win32" ? ".exe" : "");
+  const packed = path.join(process.resourcesPath || "", "densify", exe);
+  return fs.existsSync(packed) ? packed : path.join(__dirname, "densify", "bin", exe);
+}
+function densifyStart() {
+  densifyStop();
+  densifyErr = null; densifyStat = null;
+  try {
+    densifyProc = require("child_process").spawn(densifyBin(), [], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  } catch (e) { densifyErr = e.message; densifyProc = null; buildTray(); return; }
+  densifyIn = densifyProc.stdin;
+  densifyIn.on("error", () => {});
+  densifyIn.write(`R ${conf.densifyHz}\n`);
+  let buf = "";
+  densifyProc.stdout.on("data", d => {
+    buf += d.toString();
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line.startsWith("st ")) { const [, r, m] = line.split(" "); densifyStat = { r: +r, m: +m }; updTip(); }
+      else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }
+    }
+  });
+  densifyProc.on("exit", () => { densifyProc = null; densifyIn = null; if (conf.densifyHz && !densifyErr) densifyErr = "the helper stopped"; closeGyroWin(); buildTray(); });
+  densifyProc.on("error", e => { densifyErr = e.message; densifyProc = null; densifyIn = null; closeGyroWin(); buildTray(); });
+  if (!gyroWin) {
+    gyroWin = new BrowserWindow({ show: false, width: 200, height: 100, webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false } });
+    gyroWin.loadURL(ORIGIN + "/companion_gyro.html");
+    gyroWin.on("closed", () => { gyroWin = null; });
+  }
+}
+function closeGyroWin() { if (gyroWin) { const w = gyroWin; gyroWin = null; w.destroy(); } }
+function densifyStop() {
+  closeGyroWin();
+  if (densifyProc) { try { densifyIn.write("Q\n"); densifyIn.end(); } catch (e) {} const p = densifyProc; setTimeout(() => { try { p.kill(); } catch (e) {} }, 500); }
+  densifyProc = null; densifyIn = null; densifyStat = null;
+}
+function setDensify(hz) {
+  conf.densifyHz = hz; saveConf();
+  if (hz) densifyStart(); else { densifyStop(); densifyErr = null; }
+  buildTray();
+}
+function densifyLabel() {
+  if (!conf.densifyHz) return "Gyro mouse densify: off";
+  if (densifyErr) return "Gyro mouse densify: " + densifyErr;
+  if (!densifyStat || !densifyStat.r) return `Gyro mouse densify: ${conf.densifyHz} Hz, waiting for the gyro mouse`;
+  return `Gyro mouse densify: ${densifyStat.r} reports/s → ${densifyStat.m} moves/s`;
+}
+let tipBase = "";
+function updTip() { if (tray) tray.setToolTip(tipBase + (conf.densifyHz ? "\n" + densifyLabel() : "")); }
+
 app.whenReady().then(() => {
   protocol.handle("app", req => {
     const p = decodeURIComponent(new URL(req.url).pathname), file = path.normalize(path.join(WEB, p));
@@ -362,6 +432,8 @@ app.whenReady().then(() => {
   });
   steamConfigServer();
   ipcMain.on("arrange", () => toggleArrange());
+  ipcMain.on("gyroSample", (e, x, y) => { if (gyroWin && e.sender === gyroWin.webContents && densifyIn) densifyIn.write(`S ${x | 0} ${y | 0}\n`); });
+  ipcMain.on("gyroStop", e => { if (gyroWin && e.sender === gyroWin.webContents && densifyIn) densifyIn.write("X\n"); });
   ipcMain.on("battery", (e, info) => {
     const b = info && typeof info.text === "string" ? { pct: +info.pct || 0, text: info.text.slice(0, 120), charging: !!info.charging } : null;
     /* low battery: once per discharge, below 15 % */
@@ -386,6 +458,7 @@ app.whenReady().then(() => {
   ipcMain.on("edit", (e, on) => { if (overlay && e.sender === overlay.webContents) setEditing(on); });
 
   makeOverlay();
+  if (conf.densifyHz) densifyStart();
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "tray.png")));
   tray.on("click", toggleArrange);
   tray.on("balloon-click", () => { if (balloonUrl) shell.openExternal(balloonUrl); });
@@ -404,4 +477,4 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", e => { /* the tray keeps it running */ });
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => { globalShortcut.unregisterAll(); densifyStop(); });
