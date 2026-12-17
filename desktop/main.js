@@ -381,11 +381,8 @@ function densifyStart() {
   const proc = densifyProc;
   proc.on("exit", () => { if (densifyProc !== proc) return; densifyProc = null; densifyIn = null; if (conf.densifyHz && !densifyErr) densifyErr = "the helper stopped"; closeGyroWin(); buildTray(); });
   proc.on("error", e => { if (densifyProc !== proc) return; densifyErr = e.message; densifyProc = null; densifyIn = null; closeGyroWin(); buildTray(); });
-  if (!gyroWin) {
-    gyroWin = new BrowserWindow({ show: false, width: 200, height: 100, webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false } });
-    gyroWin.loadURL(ORIGIN + "/companion_gyro.html");
-    gyroWin.on("closed", () => { gyroWin = null; });
-  }
+  /* 1.7.0: the helper reads the controller itself (Windows HID / hidraw) and sends the heartbeat;
+   * the hidden WebHID page passed only ~280 of ~770 reports a second over the Puck */
 }
 function closeGyroWin() { if (gyroWin) { const w = gyroWin; gyroWin = null; w.destroy(); } }
 function densifyStop() {

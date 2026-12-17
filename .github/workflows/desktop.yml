@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p densify/bin
-          gcc -O2 -o densify/bin/sc26re-densify.exe densify/densify.c -lwinmm
+          gcc -O2 -o densify/bin/sc26re-densify.exe densify/densify.c -lwinmm -lhid -lsetupapi
           npm install --no-audit --no-fund
           npx electron-builder --win portable --x64 --publish never
         env:

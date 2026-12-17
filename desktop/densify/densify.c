@@ -5,10 +5,11 @@
  *
  * stdin, one command per line:
  *   R <hz>        output rate (100..8000)
- *   S <x> <y> [t] the controller's running totals of gyro mouse counts (int16, wrapping) and the
+ *   S <x> <y> [t] (tests) the controller's running totals of gyro mouse counts (int16, wrapping) and the
  *                 report's IMU timestamp (us, wrapping; speed and timing go by it, arrival otherwise)
  *   X             the gyro mouse stopped (or the totals are no longer sent): stop, forget the speed
  *   Q             quit (stdin closing quits too)
+ * The controller itself is read here (see "the controller, read directly" below).
  * stdout: "ok <backend>" once ready, "err <text>" on failure; "st <reports/s> <moves/s> <steps/s>" every second.
  *
  * Exact sum: the cursor ends where the controller's totals say. Between reports it runs ahead on
@@ -25,6 +26,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#include <setupapi.h>
+#include <hidsdi.h>
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
@@ -35,6 +38,10 @@
 #include <time.h>
 #include <errno.h>
 #include <linux/uinput.h>
+#include <linux/hidraw.h>
+#include <sys/ioctl.h>
+#include <dirent.h>
+#include <poll.h>
 #endif
 
 /* ---- clock and lock ---- */
@@ -445,6 +452,441 @@ static void *out_thread(void *arg)
 }
 #endif
 
+
+/* ---- the controller, read directly (1.7.0) ----
+ * Before, a hidden page of the app read the reports (WebHID) and handed them over: Chromium
+ * slows down input in a hidden window, and over the Puck it passed ~280 of ~770 reports a
+ * second. Now this program opens the controller's HID devices itself (Windows HID, Linux
+ * hidraw), next to Steam and the browser:
+ *  - every 200 ms it tells the controller that the Companion runs (feature report 1, delete
+ *    setting "sc26re/companion"); the controller (firmware v51.22+) then puts the gyro mouse
+ *    movement in the pad report: running totals in accel X / Y, marker 0x5C26 in accel Z;
+ *  - pad reports (0x42 USB / Puck, 0x45 Bluetooth) with the marker feed the cursor; one
+ *    controller at a time; a report without the marker from it stops the movement.
+ * Report layout after the report ID: IMU timestamp u32 @29, accel X/Y/Z @33/35/37.
+ */
+#define VALVE_VID 0x28DE
+#define MARK 0x5C26
+#define MAX_DEV 16
+
+static void hb_command(uint8_t *cmd63)
+{
+	static const char path[] = "sc26re/companion";
+
+	memset(cmd63, 0, 63);
+	cmd63[0] = 0xF0;              /* delete setting: the controller takes it as the heartbeat */
+	cmd63[1] = (uint8_t)(sizeof(path)); /* length with the 0 */
+	memcpy(&cmd63[2], path, sizeof(path));
+}
+
+static volatile int active_dev = -1;  /* index of the controller feeding the cursor */
+static volatile long hid_reports;
+
+/* one input report (with its ID first) from device i */
+static void hid_report(int i, const uint8_t *r, int n)
+{
+	if(n < 40 || (r[0] != 0x42 && r[0] != 0x45))
+	{
+		return;
+	}
+	const uint8_t *d = r + 1;
+	int16_t az = (int16_t)(d[37] | d[38] << 8);
+
+	if(az == MARK)
+	{
+		if(active_dev >= 0 && active_dev != i)
+		{
+			return;
+		}
+		active_dev = i;
+		hid_reports++;
+		on_sample((int16_t)(d[33] | d[34] << 8), (int16_t)(d[35] | d[36] << 8), 1,
+		          (uint32_t)d[29] | (uint32_t)d[30] << 8 | (uint32_t)d[31] << 16 | (uint32_t)d[32] << 24);
+	}
+	else if(active_dev == i)
+	{
+		active_dev = -1;
+		on_stop();
+	}
+}
+
+#ifdef _WIN32
+struct hdev
+{
+	int used, dead;
+	char path[512];
+	HANDLE rd, fe;        /* reading (overlapped) and the heartbeat (feature reports) */
+	int in_len, feat_len;
+	HANDLE th;
+};
+static struct hdev devs[MAX_DEV];
+static CRITICAL_SECTION dlk;
+
+static DWORD WINAPI hid_reader(LPVOID arg)
+{
+	int i = (int)(intptr_t)arg;
+	struct hdev *h = &devs[i];
+	uint8_t buf[128];
+	OVERLAPPED ov = { 0 };
+
+	ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+	while(!quit)
+	{
+		DWORD got = 0;
+
+		ResetEvent(ov.hEvent);
+		if(!ReadFile(h->rd, buf, (DWORD)h->in_len, NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
+		{
+			break;
+		}
+		while(!quit && WaitForSingleObject(ov.hEvent, 100) == WAIT_TIMEOUT)
+		{
+		}
+		if(quit)
+		{
+			CancelIo(h->rd);
+			break;
+		}
+		if(!GetOverlappedResult(h->rd, &ov, &got, FALSE))
+		{
+			break;
+		}
+		hid_report(i, buf, (int)got);
+	}
+	CloseHandle(ov.hEvent);
+	if(active_dev == i)
+	{
+		active_dev = -1;
+		on_stop();
+	}
+	h->dead = 1;
+	return 0;
+}
+
+static void hid_scan(void)
+{
+	GUID g;
+	HidD_GetHidGuid(&g);
+	HDEVINFO set = SetupDiGetClassDevsW(&g, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+
+	if(set == INVALID_HANDLE_VALUE)
+	{
+		return;
+	}
+	EnterCriticalSection(&dlk);
+	for(int i = 0; i < MAX_DEV; ++i)
+	{
+		if(devs[i].used && devs[i].dead)
+		{
+			WaitForSingleObject(devs[i].th, 200);
+			CloseHandle(devs[i].th);
+			CloseHandle(devs[i].rd);
+			if(devs[i].fe != INVALID_HANDLE_VALUE)
+			{
+				CloseHandle(devs[i].fe);
+			}
+			memset(&devs[i], 0, sizeof(devs[i]));
+		}
+	}
+	SP_DEVICE_INTERFACE_DATA ifd = { .cbSize = sizeof(ifd) };
+
+	for(DWORD k = 0; SetupDiEnumDeviceInterfaces(set, NULL, &g, k, &ifd); ++k)
+	{
+		DWORD need = 0;
+
+		SetupDiGetDeviceInterfaceDetailA(set, &ifd, NULL, 0, &need, NULL);
+		if(need == 0 || need > 1024)
+		{
+			continue;
+		}
+		union { SP_DEVICE_INTERFACE_DETAIL_DATA_A d; char raw[1024]; } det;
+
+		det.d.cbSize = sizeof(det.d);
+		if(!SetupDiGetDeviceInterfaceDetailA(set, &ifd, &det.d, need, NULL, NULL))
+		{
+			continue;
+		}
+		const char *path = det.d.DevicePath;
+		int known = 0, slot = -1;
+
+		for(int i = 0; i < MAX_DEV; ++i)
+		{
+			if(devs[i].used && strcmp(devs[i].path, path) == 0)
+			{
+				known = 1;
+			}
+			if(!devs[i].used && slot < 0)
+			{
+				slot = i;
+			}
+		}
+		if(known || slot < 0 || strlen(path) >= sizeof(devs[0].path))
+		{
+			continue;
+		}
+		HANDLE rd = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+		                        OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+
+		if(rd == INVALID_HANDLE_VALUE)
+		{
+			continue;
+		}
+		HIDD_ATTRIBUTES at = { .Size = sizeof(at) };
+		PHIDP_PREPARSED_DATA pp = NULL;
+		HIDP_CAPS caps;
+
+		if(!HidD_GetAttributes(rd, &at) || at.VendorID != VALVE_VID || !HidD_GetPreparsedData(rd, &pp))
+		{
+			CloseHandle(rd);
+			continue;
+		}
+		int ok = HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS;
+
+		HidD_FreePreparsedData(pp);
+		/* only the vendor interfaces with the pad report (Windows keeps mice and keyboards to itself) */
+		if(!ok || caps.InputReportByteLength < 40 || caps.InputReportByteLength > sizeof(((uint8_t[128]){0})))
+		{
+			CloseHandle(rd);
+			continue;
+		}
+		HidD_SetNumInputBuffers(rd, 512); /* room for bursts: nothing dropped while busy */
+		struct hdev *h = &devs[slot];
+
+		memset(h, 0, sizeof(*h));
+		h->used = 1;
+		strcpy(h->path, path);
+		h->rd = rd;
+		h->in_len = caps.InputReportByteLength;
+		h->feat_len = caps.FeatureReportByteLength;
+		h->fe = h->feat_len >= 64 ? CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+		                                         NULL, OPEN_EXISTING, 0, NULL)
+		                          : INVALID_HANDLE_VALUE;
+		h->th = CreateThread(NULL, 0, hid_reader, (LPVOID)(intptr_t)slot, 0, NULL);
+	}
+	LeaveCriticalSection(&dlk);
+	SetupDiDestroyDeviceInfoList(set);
+}
+
+static DWORD WINAPI hid_thread(LPVOID arg)
+{
+	(void)arg;
+	uint8_t cmd[63], buf[256];
+	DWORD last_scan = 0;
+
+	hb_command(cmd);
+	while(!quit)
+	{
+		DWORD now = GetTickCount();
+
+		if(last_scan == 0 || now - last_scan >= 2000)
+		{
+			last_scan = now ? now : 1;
+			hid_scan();
+		}
+		EnterCriticalSection(&dlk);
+		for(int i = 0; i < MAX_DEV; ++i)
+		{
+			struct hdev *h = &devs[i];
+
+			if(!h->used || h->dead || h->fe == INVALID_HANDLE_VALUE || h->feat_len > (int)sizeof(buf))
+			{
+				continue;
+			}
+			memset(buf, 0, sizeof(buf));
+			buf[0] = 1;
+			memcpy(&buf[1], cmd, 63);
+			(void)HidD_SetFeature(h->fe, buf, (ULONG)h->feat_len);
+		}
+		LeaveCriticalSection(&dlk);
+		Sleep(200);
+	}
+	return 0;
+}
+
+static void hid_start(void)
+{
+	InitializeCriticalSection(&dlk);
+	CreateThread(NULL, 0, hid_thread, NULL, 0, NULL);
+}
+#else
+struct hdev
+{
+	int used;
+	char name[32];
+	int fd;
+	int feature;
+};
+static struct hdev devs[MAX_DEV];
+
+static int hidraw_is_valve(const char *name)
+{
+	char p[256], line[256];
+	FILE *f;
+	int ok = 0;
+
+	snprintf(p, sizeof(p), "/sys/class/hidraw/%s/device/uevent", name);
+	f = fopen(p, "r");
+	if(!f)
+	{
+		return 0;
+	}
+	while(fgets(line, sizeof(line), f))
+	{
+		unsigned bus, vid, pid;
+
+		if(sscanf(line, "HID_ID=%x:%x:%x", &bus, &vid, &pid) == 3 && vid == VALVE_VID)
+		{
+			ok = 1;
+		}
+	}
+	fclose(f);
+	return ok;
+}
+
+static void hid_scan(void)
+{
+	DIR *d = opendir("/dev");
+	struct dirent *e;
+
+	if(!d)
+	{
+		return;
+	}
+	while((e = readdir(d)))
+	{
+		if(strncmp(e->d_name, "hidraw", 6) != 0 || strlen(e->d_name) >= sizeof(devs[0].name))
+		{
+			continue;
+		}
+		int known = 0, slot = -1;
+
+		for(int i = 0; i < MAX_DEV; ++i)
+		{
+			if(devs[i].used && strcmp(devs[i].name, e->d_name) == 0)
+			{
+				known = 1;
+			}
+			if(!devs[i].used && slot < 0)
+			{
+				slot = i;
+			}
+		}
+		if(known || slot < 0 || !hidraw_is_valve(e->d_name))
+		{
+			continue;
+		}
+		char p[64];
+
+		snprintf(p, sizeof(p), "/dev/%s", e->d_name);
+		int fd = open(p, O_RDWR | O_NONBLOCK);
+
+		if(fd < 0)
+		{
+			continue;
+		}
+		devs[slot].used = 1;
+		devs[slot].fd = fd;
+		devs[slot].feature = 1;
+		strcpy(devs[slot].name, e->d_name);
+	}
+	closedir(d);
+}
+
+static void *hid_thread(void *arg)
+{
+	(void)arg;
+	uint8_t cmd[63], buf[128];
+	double last_scan = 0, last_hb = 0;
+
+	hb_command(cmd);
+	while(!quit)
+	{
+		double now = now_s();
+
+		if(now - last_scan >= 2.0)
+		{
+			last_scan = now;
+			hid_scan();
+		}
+		if(now - last_hb >= 0.2)
+		{
+			last_hb = now;
+			for(int i = 0; i < MAX_DEV; ++i)
+			{
+				if(devs[i].used && devs[i].feature)
+				{
+					uint8_t f[64];
+
+					f[0] = 1;
+					memcpy(&f[1], cmd, 63);
+					if(ioctl(devs[i].fd, HIDIOCSFEATURE(sizeof(f)), f) < 0)
+					{
+						devs[i].feature = 0; /* an interface without the settings report */
+					}
+				}
+			}
+		}
+		struct pollfd pf[MAX_DEV];
+		int idx[MAX_DEV], n = 0;
+
+		for(int i = 0; i < MAX_DEV; ++i)
+		{
+			if(devs[i].used)
+			{
+				pf[n].fd = devs[i].fd;
+				pf[n].events = POLLIN;
+				idx[n++] = i;
+			}
+		}
+		if(n == 0)
+		{
+			usleep(100000);
+			continue;
+		}
+		if(poll(pf, n, 50) <= 0)
+		{
+			continue;
+		}
+		for(int k = 0; k < n; ++k)
+		{
+			if(pf[k].revents & (POLLERR | POLLHUP | POLLNVAL))
+			{
+				int i = idx[k];
+
+				close(devs[i].fd);
+				devs[i].used = 0;
+				if(active_dev == i)
+				{
+					active_dev = -1;
+					on_stop();
+				}
+				continue;
+			}
+			if(pf[k].revents & POLLIN)
+			{
+				ssize_t got;
+
+				while((got = read(pf[k].fd, buf, sizeof(buf))) > 0)
+				{
+					hid_report(idx[k], buf, (int)got);
+				}
+			}
+		}
+	}
+	return NULL;
+}
+
+static void hid_start(void)
+{
+	pthread_t t;
+	struct sched_param sp = { .sched_priority = 11 };
+
+	pthread_create(&t, NULL, hid_thread, NULL);
+	pthread_setschedparam(t, SCHED_FIFO, &sp); /* only if allowed */
+}
+#endif
+
 int main(void)
 {
 	char line[128];
@@ -475,6 +917,9 @@ int main(void)
 		struct sched_param sp = { .sched_priority = 10 };
 		pthread_setschedparam(th, SCHED_FIFO, &sp); /* only if allowed; fine without */
 	}
+#endif
+#ifndef DENSIFY_TEST
+	hid_start();
 #endif
 	printf("ok %s\n", backend);
 	fflush(stdout);
