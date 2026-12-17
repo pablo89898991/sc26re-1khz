@@ -1131,6 +1131,11 @@ static bool handle_host_poll(const struct valve_esb_payload *payload)
 			{
 				ssize_t n;
 
+				if(valve_feature_take_heartbeat(body, body_len))
+				{
+					stage_write_result(0); /* the Puck waits for the write; the pending reply stays */
+					break;
+				}
 				deferred_feature_response_valid = false;
 				n = valve_feature_respond(VALVE_FEATURE_LINK_ESB, body, body_len,
 				                          esb_feature_response, sizeof(esb_feature_response));

@@ -490,6 +490,10 @@ static void prepare_feature_response(const uint8_t *request, size_t len)
 	 * USB carries a report-ID byte before the inner response, so the
 	 * inner buffer capacity is one byte less than the full report.
 	 */
+	if(valve_feature_take_heartbeat(request, len))
+	{
+		return; /* the reply a page waits for stays */
+	}
 	inner_len = valve_feature_respond(VALVE_FEATURE_LINK_USB, request, len, &feature_response[1],
 	                                  sizeof(feature_response) - 1);
 	us = k_cyc_to_us_floor32(k_cycle_get_32() - c0);

@@ -65,6 +65,8 @@ int valve_feature_handle_request(enum valve_feature_link link, const uint8_t *re
 ssize_t valve_feature_prepare_response(enum valve_feature_link link, const uint8_t *request,
                                        size_t request_len, uint8_t *response,
                                        size_t response_capacity);
+/* true (and handled) for the Companion's heartbeat, which leaves any pending reply alone */
+bool valve_feature_take_heartbeat(const uint8_t *request, size_t len);
 ssize_t valve_feature_respond(enum valve_feature_link link, const uint8_t *request,
                               size_t request_len, uint8_t *response, size_t response_capacity);
 

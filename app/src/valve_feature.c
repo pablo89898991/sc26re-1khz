@@ -896,6 +896,27 @@ ssize_t valve_feature_prepare_response(enum valve_feature_link link, const uint8
 	return response_len;
 }
 
+/*
+ * The Companion's heartbeat (delete setting "sc26re/companion", every 200 ms). It is taken here,
+ * before the request/response machinery: it must not replace the reply a page is about to
+ * read. Over the Puck a heartbeat between a page's request and its read emptied that reply,
+ * and every setting read took ~0.8 s (retries) instead of ~20 ms while densify ran.
+ */
+bool valve_feature_take_heartbeat(const uint8_t *request, size_t len)
+{
+	static const char path[] = "sc26re/companion";
+
+	strip_report_id(&request, &len);
+	if(len < 2 + sizeof(path) - 1 || request[0] != VALVE_FEATURE_DELETE_SETTING ||
+	   request[1] < sizeof(path) - 1 || memcmp(&request[2], path, sizeof(path) - 1) != 0 ||
+	   (request[1] > sizeof(path) - 1 && (len <= 1 + sizeof(path) || request[1 + sizeof(path)] != 0)))
+	{
+		return false;
+	}
+	imu_companion_heartbeat();
+	return true;
+}
+
 ssize_t valve_feature_respond(enum valve_feature_link link, const uint8_t *request,
                               size_t request_len, uint8_t *response, size_t response_capacity)
 {

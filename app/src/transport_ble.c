@@ -818,8 +818,11 @@ static ssize_t write_report_impl(struct bt_conn *conn, const struct bt_gatt_attr
 
 		LOG_DBG("direct feature request: opcode 0x%02x, length %u", request[0], len);
 		LOG_HEXDUMP_DBG(request, MIN(len, 40), "feature request");
-		valve_feature_respond(VALVE_FEATURE_LINK_BLE, buf, len, feature_01.data,
-		                      sizeof(feature_01.data));
+		if(!valve_feature_take_heartbeat(buf, len))
+		{
+			valve_feature_respond(VALVE_FEATURE_LINK_BLE, buf, len, feature_01.data,
+			                      sizeof(feature_01.data));
+		}
 		return len;
 	}
 
