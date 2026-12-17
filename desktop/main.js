@@ -370,7 +370,7 @@ function densifyStart() {
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk] = line.split(" "); const now = Date.now(); densifyDiag = dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk}]` : "";
+      if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk, dHo, dHf] = line.split(" "); const now = Date.now(); densifyDiag = dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk} h${dHo}/${dHf}]` : "";
         densifyPeak = densifyPeak.filter(x => now - x.t < 15000); densifyPeak.push({ t: now, m: +m });
         densifyStat = { r: +r, m: +m, k: +k || 0, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
       else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }

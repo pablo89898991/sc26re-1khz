@@ -360,9 +360,12 @@ static void stats(double *last_st)
 		long mk;
 
 		hid_summary(&on, &pn, &act, &mk);
-		/* the last four for diagnosis: devices open, devices with pad reports in the last 0.5 s,
-		 * the active one, reports with the marker from any device */
-		printf("st %ld %ld %ld %d %d %d %ld\n", n_reports, n_moves, n_ticks, on, pn, act, mk);
+		/* the rest for diagnosis: devices open, devices with pad reports in the last 0.5 s, the
+		 * active one, reports with the marker from any device, heartbeats sent and failed */
+		long hok = hb_ok, hfail = hb_fail;
+
+		hb_ok = hb_fail = 0;
+		printf("st %ld %ld %ld %d %d %d %ld %ld %ld\n", n_reports, n_moves, n_ticks, on, pn, act, mk, hok, hfail);
 		n_reports = n_moves = n_ticks = 0;
 		UNLOCK();
 		fflush(stdout);
@@ -494,7 +497,7 @@ static volatile uint8_t pad_dev[MAX_DEV];
  * leaves its device open on Windows without an error; it gets no heartbeat (a feature report to
  * it can block for seconds, holding up the one to the Puck) and is reopened after 2 s */
 static volatile double pad_rx[MAX_DEV];
-static volatile long hid_reports, hid_marked_all;
+static volatile long hid_reports, hid_marked_all, hb_ok, hb_fail; /* heartbeats sent / failed */
 
 /* one input report (with its ID first) from device i */
 static void hid_report(int i, const uint8_t *r, int n)
@@ -782,11 +785,28 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 					memset(buf, 0, sizeof(buf));
 					buf[0] = 1;
 					memcpy(&buf[1], cmd, 63);
-					if(HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len))
+					int ok = HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len);
+
+					if(!ok && g->th)
 					{
+						/* Windows keeps a Bluetooth controller's device after it disconnects; a
+						 * settings handle from before it came back takes no feature reports any
+						 * more while reading still works: open it again and retry */
+						CloseHandle(g->fe);
+						g->fe = CreateFileA(g->path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+						                    NULL, OPEN_EXISTING, 0, NULL);
+						ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len);
+					}
+					if(ok)
+					{
+						hb_ok++;
 						sent = 1;
 					}
-					else if(!g->th)
+					else
+					{
+						hb_fail++;
+					}
+					if(!ok && !g->th)
 					{
 						g->dead = 1; /* a settings-only collection left over from a lost link: reopen */
 					}
@@ -919,8 +939,13 @@ static void *hid_thread(void *arg)
 
 					f[0] = 1;
 					memcpy(&f[1], cmd, 63);
-					if(ioctl(devs[i].fd, HIDIOCSFEATURE(sizeof(f)), f) < 0)
+					if(ioctl(devs[i].fd, HIDIOCSFEATURE(sizeof(f)), f) >= 0)
 					{
+						hb_ok++;
+					}
+					else
+					{
+						hb_fail++;
 						devs[i].feature = 0; /* an interface without the settings report */
 					}
 				}
