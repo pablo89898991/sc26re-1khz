@@ -350,6 +350,7 @@ static __attribute__((unused)) int active(void)
 }
 
 static void hid_summary(int *open_n, int *pad_n, int *act, long *marked);
+static volatile long hb_ok, hb_fail; /* heartbeats sent / failed */
 static void stats(double *last_st)
 {
 	if(now_s() - *last_st >= 1.0)
@@ -497,7 +498,7 @@ static volatile uint8_t pad_dev[MAX_DEV];
  * leaves its device open on Windows without an error; it gets no heartbeat (a feature report to
  * it can block for seconds, holding up the one to the Puck) and is reopened after 2 s */
 static volatile double pad_rx[MAX_DEV];
-static volatile long hid_reports, hid_marked_all, hb_ok, hb_fail; /* heartbeats sent / failed */
+static volatile long hid_reports, hid_marked_all;
 
 /* one input report (with its ID first) from device i */
 static void hid_report(int i, const uint8_t *r, int n)
