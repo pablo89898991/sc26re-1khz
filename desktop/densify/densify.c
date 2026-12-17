@@ -480,6 +480,9 @@ static void hb_command(uint8_t *cmd63)
 }
 
 static volatile int active_dev = -1;  /* index of the controller feeding the cursor */
+/* devices that deliver the pad report: only these get the heartbeat (the Puck has five
+ * interfaces; sending to all of them stalled its settings channel) */
+static volatile uint8_t pad_dev[MAX_DEV];
 static volatile long hid_reports;
 
 /* one input report (with its ID first) from device i */
@@ -489,6 +492,7 @@ static void hid_report(int i, const uint8_t *r, int n)
 	{
 		return;
 	}
+	pad_dev[i] = 1;
 	const uint8_t *d = r + 1;
 	int16_t az = (int16_t)(d[37] | d[38] << 8);
 
@@ -587,6 +591,7 @@ static void hid_scan(void)
 				CloseHandle(devs[i].fe);
 			}
 			memset(&devs[i], 0, sizeof(devs[i]));
+			pad_dev[i] = 0;
 		}
 	}
 	SP_DEVICE_INTERFACE_DATA ifd = { .cbSize = sizeof(ifd) };
@@ -689,7 +694,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 		{
 			struct hdev *h = &devs[i];
 
-			if(!h->used || h->dead || h->fe == INVALID_HANDLE_VALUE || h->feat_len > (int)sizeof(buf))
+			if(!h->used || h->dead || !pad_dev[i] || h->fe == INVALID_HANDLE_VALUE || h->feat_len > (int)sizeof(buf))
 			{
 				continue;
 			}
@@ -814,7 +819,7 @@ static void *hid_thread(void *arg)
 			last_hb = now;
 			for(int i = 0; i < MAX_DEV; ++i)
 			{
-				if(devs[i].used && devs[i].feature)
+				if(devs[i].used && devs[i].feature && pad_dev[i])
 				{
 					uint8_t f[64];
 
@@ -856,6 +861,7 @@ static void *hid_thread(void *arg)
 
 				close(devs[i].fd);
 				devs[i].used = 0;
+				pad_dev[i] = 0;
 				if(active_dev == i)
 				{
 					active_dev = -1;
