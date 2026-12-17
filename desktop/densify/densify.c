@@ -498,11 +498,22 @@ static void hid_report(int i, const uint8_t *r, int n)
 
 	if(az == MARK)
 	{
+		static double last_mark;
+		double t = now_s();
+
+		/* one controller at a time; another link takes over when the current one has been quiet
+		 * for 0.1 s (the controller moved from the Puck to Bluetooth while the Puck stays
+		 * plugged in: its interface kept the cursor and Bluetooth was ignored) */
 		if(active_dev >= 0 && active_dev != i)
 		{
-			return;
+			if(t - last_mark < 0.1)
+			{
+				return;
+			}
+			on_stop();
 		}
 		active_dev = i;
+		last_mark = t;
 		hid_reports++;
 		on_sample((int16_t)(d[33] | d[34] << 8), (int16_t)(d[35] | d[36] << 8), 1,
 		          (uint32_t)d[29] | (uint32_t)d[30] << 8 | (uint32_t)d[31] << 16 | (uint32_t)d[32] << 24);
