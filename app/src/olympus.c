@@ -40,10 +40,6 @@ LOG_MODULE_REGISTER(olympus);
 #define OLYMPUS_CLICK_RELEASE_THRESHOLD 680 /* OFW 6AE90BC5 (was 400) */
 #define OLYMPUS_PRESSURE_MAX INT16_MAX
 #define OLYMPUS_PRESSURE_FILTER_WEIGHT 4
-#define OLYMPUS_PRESSURE_CURVE_TRIM 0.05f
-#define OLYMPUS_PRESSURE_CURVE_SPAN 0.90f
-#define OLYMPUS_PRESSURE_ACTIVE_HYSTERESIS 0.08f
-#define OLYMPUS_PRESSURE_SCALE_REFERENCE 2000.0f
 #define OLYMPUS_GRIP_BASE_THRESHOLD 225
 #define OLYMPUS_GRIP_THRESHOLD_PER_PERCENT 9
 #define OLYMPUS_GRIP_TOUCH_PERCENT CONFIG_IBEX_GRIP_TOUCH_PERCENT
@@ -596,113 +592,159 @@ static int32_t scaled_setting_or_default(uint8_t id, int16_t fallback)
 	return MAX(scaled, fallback);
 }
 
-static bool pad_pressure_calibration(bool right, float *low, float *high, float *scale)
+/*
+ * v51.22: the pad pressure exactly as Valve's 6AE90BC5 computes it (init 0x1c1ec / 0x3c54c, step
+ * 0x1c274 / 0x3c590), checked against it in tools/ofw_emu/prs_test.py:
+ *  - normalised = (filtered - (min + 5 % of range)) / (range - 10 % of range), no clamp;
+ *  - click on above activation + 0.08, off below activation - 0.08 (strict, no clamp);
+ *  - click pressure setting below 0 = activation 100 % (it was "click off" here);
+ *  - report = usat15(trunc(scale / 2000 * 32767 * normalised));
+ *  - off when there is no calibration, mode 1 with min 0x7fff, or scale 0.
+ */
+struct ofw_prs
 {
-	enum calibration_side side = right ? CALIBRATION_RIGHT : CALIBRATION_LEFT;
-	struct pressure_calibration calibration;
+	bool on;
+	float min, max;
+	float act, hyst;
+	float k;
+};
 
-	if(calibration_pressure_snapshot(side, &calibration))
-	{
-		if(calibration.mode == 128U)
-		{
-			*low = 0.0f;
-			*high = (float)calibration.max - (float)calibration.min;
-		}
-		else if(calibration.mode == 1U)
-		{
-			*low = calibration.min;
-			*high = calibration.max;
-		}
-		else
-		{
-			*low = 0.0f;
-			*high = 0.0f;
-			*scale = 0.0f;
-			return false;
-		}
-		*scale = calibration.pressure_scale;
-		return *scale != 0.0f;
-	}
-
-	*low = 0.0f;
-	*high = 0.0f;
-	*scale = 0.0f;
-	return false;
-}
-
-static float pad_pressure_normalized(bool right, int16_t filtered_pressure)
+static int32_t ofw_f2i(float v)       /* vcvt.s32.f32: truncate, saturate, NaN = 0 */
 {
-	float low;
-	float high;
-	float scale;
-	float range;
-
-	if(!pad_pressure_calibration(right, &low, &high, &scale))
-	{
-		return 0.0f;
-	}
-	ARG_UNUSED(scale);
-	range = high - low;
-	if(range <= 0.0f)
-	{
-		return 0.0f;
-	}
-	/* OFW 6AE90BC5 (0x1c1ec) disables the [0,1] clamp of this curve: pressing harder than the
-	 * calibrated max keeps rising, so the report reaches 32767 (usat) like stock. */
-	return CLAMP(((float)filtered_pressure - (low + OLYMPUS_PRESSURE_CURVE_TRIM * range)) /
-	                 (OLYMPUS_PRESSURE_CURVE_SPAN * range),
-	             0.0f, 64.0f);
-}
-
-static bool pad_pressure_activation(bool right, float *activation)
-{
-	uint8_t id = right ? IBEX_SETTING_RIGHT_TRACKPAD_CLICK_PRESSURE
-	                   : IBEX_SETTING_LEFT_TRACKPAD_CLICK_PRESSURE;
-	int16_t percent = registry_setting_or_default(id, 40);
-
-	if(percent < 0)
-	{
-		*activation = 0.0f;
-		return false;
-	}
-
-	*activation = (float)CLAMP(percent, 0, 100) / 100.0f;
-	return true;
-}
-
-static bool pad_pressure_enabled(bool right, float *activation)
-{
-	float low;
-	float high;
-	float scale;
-
-	return pad_pressure_activation(right, activation) &&
-	       pad_pressure_calibration(right, &low, &high, &scale);
-}
-
-static int32_t pad_click_threshold(bool right, bool active)
-{
-	float low;
-	float high;
-	float scale;
-	float activation;
-	float normalized_threshold;
-
-	if(!pad_pressure_activation(right, &activation) ||
-	   !pad_pressure_calibration(right, &low, &high, &scale))
+	if(!(v == v))
 	{
 		return 0;
 	}
-	normalized_threshold = CLAMP(activation + (active ? -OLYMPUS_PRESSURE_ACTIVE_HYSTERESIS
-	                                                  : OLYMPUS_PRESSURE_ACTIVE_HYSTERESIS),
-	                             0.0f, 1.0f);
-	ARG_UNUSED(scale);
-	return (int32_t)(low + (high - low) * (OLYMPUS_PRESSURE_CURVE_TRIM +
-	                                       OLYMPUS_PRESSURE_CURVE_SPAN * normalized_threshold));
+	if(v >= 2147483520.0f)
+	{
+		return INT32_MAX;
+	}
+	if(v <= -2147483648.0f)
+	{
+		return INT32_MIN;
+	}
+	return (int32_t)v;
+}
+
+__attribute__((noinline)) void olympus_pad_pressure_init(struct ofw_prs *p, uint16_t mode, int16_t cmin,
+                                                         int16_t cmax, uint16_t scale, int16_t setting)
+{
+	int32_t first, second;
+
+	*p = (struct ofw_prs){ 0 };
+	if(mode == 1U)
+	{
+		first = cmax;
+		second = cmin;
+	}
+	else if(mode == 128U)
+	{
+		first = (int16_t)(cmax - cmin);
+		second = 0;
+	}
+	else
+	{
+		return;
+	}
+	if(second == 0x7fff || scale == 0U)
+	{
+		return;
+	}
+	p->on = true;
+	p->min = (float)second;
+	p->max = (float)first;
+	p->act = (setting < 0 ? 100.0f : (float)setting) / 100.0f;
+	p->hyst = 8.0f / 100.0f;
+	p->k = (float)scale / 2000.0f;
+}
+
+__attribute__((noinline)) uint16_t olympus_pad_pressure_step(const struct ofw_prs *p, int16_t filtered,
+                                                             bool *click)
+{
+	float v = (float)filtered;
+	float mn = p->min, mx = p->max;
+	float range, t, span, n;
+
+	if(!p->on)
+	{
+		*click = false;
+		return 0;
+	}
+	if(mx == 0.0f)
+	{
+		mn = mx = v;
+	}
+	range = mx - mn;
+	if(range == 0.0f)
+	{
+		n = 0.0f;
+	}
+	else
+	{
+		t = (5.0f * 0.01f) * range;
+		span = fmaf(-t, 2.0f, range);
+		n = (v - (mn + t)) / span;
+		if(*click)
+		{
+			if(p->act - p->hyst > n)
+			{
+				*click = false;
+			}
+		}
+		else if(p->act + p->hyst < n)
+		{
+			*click = true;
+		}
+	}
+	return (uint16_t)CLAMP(ofw_f2i((p->k * 32767.0f) * n), 0, INT16_MAX);
+}
+
+static void pad_pressure_setup(bool right, struct ofw_prs *p)
+{
+	enum calibration_side side = right ? CALIBRATION_RIGHT : CALIBRATION_LEFT;
+	uint8_t id = right ? IBEX_SETTING_RIGHT_TRACKPAD_CLICK_PRESSURE
+	                   : IBEX_SETTING_LEFT_TRACKPAD_CLICK_PRESSURE;
+	struct pressure_calibration c;
+
+	if(!calibration_pressure_snapshot(side, &c))
+	{
+		*p = (struct ofw_prs){ 0 };
+		return;
+	}
+	olympus_pad_pressure_init(p, c.mode, c.min, c.max, c.pressure_scale,
+	                          registry_setting_or_default(id, 40));
+}
+
+/* debug only: the raw pressure the click turns on (or off, active) at */
+static int32_t pad_click_threshold(const struct ofw_prs *p, bool active)
+{
+	float range = p->max - p->min;
+	float t = (5.0f * 0.01f) * range;
+	float n = active ? p->act - p->hyst : p->act + p->hyst;
+
+	if(!p->on)
+	{
+		return 0;
+	}
+	return ofw_f2i(p->min + t + n * fmaf(-t, 2.0f, range));
+}
+
+/* stock 0x3d094: on = (percent * 0.5 + 12.5) / 100 * 1800, off = release % / 100 * on, in floats
+ * truncated (the integer 9 * percent + 225 used before came out 1 higher at a few percents) */
+__attribute__((noinline)) void olympus_grip_thresholds(uint16_t percent, uint16_t release,
+                                                      uint16_t *on, uint16_t *off)
+{
+	float a = fmaf((float)percent, 0.5f, 12.5f);
+	uint32_t o = (uint32_t)((a / 100.0f) * 1800.0f);
+
+	*on = (uint16_t)o;
+	*off = (uint16_t)(uint32_t)(((float)release / 100.0f) * (float)(int32_t)*on);
 }
 
 static int32_t grip_touch_threshold(void)
 {
+	uint16_t on, off;
+
 	if(cap_user_grip_on > 0)
 	{
 		return cap_user_grip_on;
@@ -710,17 +752,20 @@ static int32_t grip_touch_threshold(void)
 	int16_t percent = registry_setting_or_default(IBEX_SETTING_OLYMPUS_GRIP_TOUCH_PERCENT,
 	                                              OLYMPUS_GRIP_TOUCH_PERCENT);
 
-	return MAX((int32_t)percent, 0) * OLYMPUS_GRIP_THRESHOLD_PER_PERCENT +
-	       OLYMPUS_GRIP_BASE_THRESHOLD;
+	olympus_grip_thresholds((uint16_t)MAX(percent, 0), 0, &on, &off);
+	return on;
 }
 
 static int32_t grip_release_threshold(int32_t touch_threshold)
 {
+	uint16_t on, off;
 	int16_t percent = registry_setting_or_default(IBEX_SETTING_OLYMPUS_GRIP_RELEASE_PERCENT,
 	                                              OLYMPUS_GRIP_RELEASE_PERCENT);
 
 	percent = CLAMP(percent, 0, 100);
-	return (touch_threshold * percent) / 100;
+	on = (uint16_t)CLAMP(touch_threshold, 0, UINT16_MAX);
+	off = (uint16_t)(uint32_t)(((float)percent / 100.0f) * (float)(int32_t)on);
+	return off;
 }
 
 /*
@@ -1074,23 +1119,6 @@ static int olympus_check_descriptor(void)
 	return 0;
 }
 
-static uint16_t scale_pad_pressure(bool right, float normalized)
-{
-	float low;
-	float high;
-	float scale;
-
-	if(!pad_pressure_calibration(right, &low, &high, &scale))
-	{
-		return 0;
-	}
-	ARG_UNUSED(low);
-	ARG_UNUSED(high);
-	return CLAMP(
-	    (int32_t)(normalized * (scale / OLYMPUS_PRESSURE_SCALE_REFERENCE) * OLYMPUS_PRESSURE_MAX),
-	    0, OLYMPUS_PRESSURE_MAX);
-}
-
 /* trackpad pressure calibration (remapper page): 1 = pads untouched, 2 = pressed hard, 3 = save */
 #define PRS_CAL_MIN_SPAN 100
 static volatile uint8_t prs_cal_stage;
@@ -1306,19 +1334,19 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	int32_t grip_touch;
 	int32_t grip_release;
 	int32_t pressure_click_threshold;
-	float normalized_pressure;
-	float pressure_activation;
+	struct ofw_prs prs;
 	float normalized_x;
 	float normalized_y;
-	bool pressure_click_enabled;
 
 	raw_click = (int16_t)ofw_battery_scale(raw_click, 1.2f);
 	noise_threshold =
 	    scaled_setting_or_default(IBEX_SETTING_TRACKPAD_NOISE_THRESHOLD, OLYMPUS_NOISE_THRESHOLD);
+	/* stock: settings 72/73 go to the touch detection as Steam sends them (it was value / 5, at least
+	 * the default, here, so Steam could not lower them) */
 	touch_threshold =
-	    scaled_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_ON, OLYMPUS_TOUCH_THRESHOLD);
+	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_ON, OLYMPUS_TOUCH_THRESHOLD);
 	release_threshold =
-	    scaled_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_OFF, OLYMPUS_RELEASE_THRESHOLD);
+	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_OFF, OLYMPUS_RELEASE_THRESHOLD);
 	grip_touch = grip_touch_threshold();
 	grip_release = grip_release_threshold(grip_touch);
 	filtered_pressure =
@@ -1326,9 +1354,8 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	    OLYMPUS_PRESSURE_FILTER_WEIGHT;
 	state->filtered_pressure = (int16_t)filtered_pressure;
 	prs_cal_sample(right, filtered_pressure);
-	normalized_pressure = pad_pressure_normalized(right, state->filtered_pressure);
-	pressure_click_enabled = pad_pressure_enabled(right, &pressure_activation);
-	pressure_click_threshold = pad_click_threshold(right, state->pad_clicked);
+	pad_pressure_setup(right, &prs);
+	pressure_click_threshold = pad_click_threshold(&prs, state->pad_clicked);
 
 	/* stock 0x3d590 via the driver 0x3d1e8: electrodes reversed as the stock parse 0x3d788 does */
 	{
@@ -1387,23 +1414,8 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 		    click_value > stick_touch_press_threshold();
 	}
 
-	if(!pressure_click_enabled)
-	{
-		state->pad_clicked = false;
-	}
-	else if(state->pad_clicked)
-	{
-		float release_threshold =
-		    MAX(pressure_activation - OLYMPUS_PRESSURE_ACTIVE_HYSTERESIS, 0.0f);
-
-		state->pad_clicked = normalized_pressure > release_threshold;
-	}
-	else
-	{
-		float press_threshold = MIN(pressure_activation + OLYMPUS_PRESSURE_ACTIVE_HYSTERESIS, 1.0f);
-
-		state->pad_clicked = normalized_pressure >= press_threshold;
-	}
+	/* the click keeps working without a touch (as this firmware always did; stock needs a touch) */
+	*pressure = olympus_pad_pressure_step(&prs, state->filtered_pressure, &state->pad_clicked);
 
 	raw_grip = grip_raw_for_source_state(raw_grip);
 	if(!state->grip_filter_initialized)
@@ -1433,7 +1445,6 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 		}
 	}
 
-	*pressure = scale_pad_pressure(right, normalized_pressure);
 	*touched = state->touched;
 	*stick_touched = state->stick_touched;
 	*clicked = state->pad_clicked;
@@ -1529,6 +1540,14 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 		debug.right.pressure = right_pressure;
 		debug.right.touched = right_touched;
 		debug.right.clicked = right_clicked;
+	}
+	/* stock setting 60 pressure_mode: the pressure reading as it comes, untouched or not (0x1c88a) */
+	if(registry_setting_or_default(SETTING_PRESSURE_MODE, 0) != 0)
+	{
+		left_pressure = (uint16_t)MAX(debug.left.raw_pressure, 0);
+		right_pressure = (uint16_t)MAX(debug.right.raw_pressure, 0);
+		debug.left.pressure = left_pressure;
+		debug.right.pressure = right_pressure;
 	}
 	if(transport_usb_configured() || transport_ble_connected() || transport_esb_connected())
 	{

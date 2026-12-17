@@ -56,6 +56,7 @@ jobs:
           curl -fsSL -o /tmp/IBEX_FW_6AE90BC5.fw https://opensteamcontroller.github.io/IbexFirmware/Controller/IBEX_FW_6AE90BC5.fw
           python3 tools/ofw_emu/pos_test.py /tmp/IBEX_FW_6AE90BC5.fw zephyr/build-app-ibex/zephyr/zephyr.elf
           (cd tools/ofw_emu && python3 core_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          (cd tools/ofw_emu && python3 prs_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
 
       - name: Build test variant (diagnostic counters in the settings paths)
         run: |
