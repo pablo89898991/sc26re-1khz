@@ -376,8 +376,11 @@ function densifyStart() {
       else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }
     }
   });
-  densifyProc.on("exit", () => { densifyProc = null; densifyIn = null; if (conf.densifyHz && !densifyErr) densifyErr = "the helper stopped"; closeGyroWin(); buildTray(); });
-  densifyProc.on("error", e => { densifyErr = e.message; densifyProc = null; densifyIn = null; closeGyroWin(); buildTray(); });
+  /* only the current helper may report its end: an old one quitting after a restart took the new
+   * session's hidden page down ("the helper stopped" after picking another rate) */
+  const proc = densifyProc;
+  proc.on("exit", () => { if (densifyProc !== proc) return; densifyProc = null; densifyIn = null; if (conf.densifyHz && !densifyErr) densifyErr = "the helper stopped"; closeGyroWin(); buildTray(); });
+  proc.on("error", e => { if (densifyProc !== proc) return; densifyErr = e.message; densifyProc = null; densifyIn = null; closeGyroWin(); buildTray(); });
   if (!gyroWin) {
     gyroWin = new BrowserWindow({ show: false, width: 200, height: 100, webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false } });
     gyroWin.loadURL(ORIGIN + "/companion_gyro.html");
@@ -392,7 +395,9 @@ function densifyStop() {
 }
 function setDensify(hz) {
   conf.densifyHz = hz; saveConf();
-  if (hz) densifyStart(); else { densifyStop(); densifyErr = null; }
+  /* another rate: tell the running helper, no restart */
+  if (hz && densifyProc && densifyIn && !densifyErr) { try { densifyIn.write(`R ${hz}\n`); } catch (e) { densifyStart(); } densifyPeak = []; }
+  else if (hz) densifyStart(); else { densifyStop(); densifyErr = null; }
   buildTray();
 }
 function densifyLabel() {
