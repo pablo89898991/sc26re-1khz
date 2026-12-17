@@ -810,7 +810,10 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 					memset(buf, 0, sizeof(buf));
 					buf[0] = 1;
 					memcpy(&buf[1], cmd, 63);
-					int ok = HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len);
+					/* the ID and 63 bytes, as a browser sends it: over Bluetooth the controller declares 64
+					 * (65 with the ID) and the full length went out as a long write that the firmware
+					 * refuses, while Windows reported success (diagnostics: accel Z stayed 0) */
+					int ok = HidD_SetFeature(g->fe, buf, 64);
 
 					if(!ok && g->th)
 					{
@@ -820,7 +823,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 						CloseHandle(g->fe);
 						g->fe = CreateFileA(g->path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 						                    NULL, OPEN_EXISTING, 0, NULL);
-						ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len);
+						ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, 64);
 					}
 					dv_hb[j] = ok ? 1 : -(long)GetLastError();
 					if(ok)
