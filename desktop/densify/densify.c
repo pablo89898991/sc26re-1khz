@@ -506,11 +506,15 @@ static volatile long hid_reports, hid_marked_all;
 static volatile long dv_rx[MAX_DEV], dv_pad[MAX_DEV], dv_mk[MAX_DEV];
 static volatile int dv_id[MAX_DEV], dv_len[MAX_DEV], dv_az[MAX_DEV];
 static volatile long dv_hb[MAX_DEV];
+static uint8_t dv_raw[MAX_DEV][56]; /* the last report, as read */
+static volatile int dv_raw_n[MAX_DEV], dv_hb_how[MAX_DEV]; /* heartbeat: 1 ioctl on the reading handle, 2 second handle */
 
 /* one input report (with its ID first) from device i */
 static void hid_report(int i, const uint8_t *r, int n)
 {
 	dv_rx[i]++;
+	dv_raw_n[i] = n < 56 ? n : 56;
+	memcpy(dv_raw[i], r, (size_t)dv_raw_n[i]);
 	dv_id[i] = n > 0 ? r[0] : -1;
 	dv_len[i] = n;
 	if(n < 40 || (r[0] != 0x42 && r[0] != 0x45))
@@ -792,6 +796,7 @@ static int hid_set_feature(struct hdev *g, uint8_t *buf, int len)
 		SetLastError(e);
 		if(ok)
 		{
+			dv_hb_how[g - devs] = 1;
 			return 1;
 		}
 	}
@@ -809,6 +814,10 @@ static int hid_set_feature(struct hdev *g, uint8_t *buf, int len)
 		g->fe = CreateFileA(g->path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
 		                    OPEN_EXISTING, 0, NULL);
 		ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, (ULONG)len);
+	}
+	if(ok)
+	{
+		dv_hb_how[g - devs] = 2;
 	}
 	return ok;
 }
@@ -1093,6 +1102,12 @@ static void hid_dump(void)
 			       devs[i].th != NULL, devs[i].dead, devs[i].stale, devs[i].in_len, devs[i].feat_len,
 			       devs[i].fe != INVALID_HANDLE_VALUE, devs[i].base_len, dv_rx[i], dv_pad[i], dv_mk[i],
 			       dv_id[i] & 0xff, dv_len[i], dv_az[i] & 0xffff, dv_hb[i], devs[i].path);
+			printf("dv %d how%d raw", i, dv_hb_how[i]);
+			for(int k = 0; k < dv_raw_n[i]; ++k)
+			{
+				printf(" %02x", dv_raw[i][k]);
+			}
+			printf("\n");
 		}
 		dv_rx[i] = dv_pad[i] = dv_mk[i] = 0;
 		dv_hb[i] = 0;
