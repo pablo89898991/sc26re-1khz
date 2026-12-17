@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-17b</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-17c</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -366,7 +366,7 @@
       <h3>Stock settings (as Valve's firmware)</h3>
       <p>The <b>Stock settings</b> tab makes parts of the controller work exactly as in Valve's firmware (6AE90BC5 and the current 6B19C043, the same code for these parts), without this firmware's extras for them: <b>Stock sticks</b>, <b>Stock triggers</b>, <b>Stock trackpads</b>, <b>Stock grip sensors</b>, <b>Stock stick touch</b> (also touched while the stick is pushed past about 37 %), <b>Stock trackpad click</b> (only with a finger on the pad) and <b>Stock IMU</b>. <b>STOCK CONTROLLER MODE</b> turns all of them on or off at once; <b>Stock report rate</b> (250 reports/s) is separate and optional; single switches can still be changed afterwards. The math was checked against Valve's own code in an ARM emulator. The remapper, gyro mouse, Xbox mode and 1 kHz reports stay available. Stock IMU needs the controller switched off and on again; the others work at once. A factory reset turns them all off.</p>
       <h3>Gyro mouse densify (SC26RE-1kHz Companion)</h3>
-      <p>While the Companion app runs (Windows, Linux), the gyro mouse movement goes to the app instead of a mouse report and the app moves the cursor in smaller steps at a steady rate (tray icon → <b>Gyro mouse densify</b>: Off, 1000, 2000 (recommended) or 4000 per second), predicting at most one step ahead; the total movement stays the same. It works for the gyro mouse of the remapper and the Steam + View one. When the app is closed the controller sends mouse reports again.</p>
+      <p>While the Companion app runs (Windows, Linux), the gyro mouse movement goes to the app instead of a mouse report and the app moves the cursor in smaller steps at a steady rate (tray icon → <b>Gyro mouse densify</b>: Off, 1000, 2000 (recommended) or 4000 per second), predicting at most one step ahead; the total movement stays the same. It works for the gyro mouse of the remapper and the Steam + View one. When the app is closed the controller sends mouse reports again. It works over USB, the Puck and Bluetooth; the tray tooltip shows the reports and cursor steps per second. For a problem report, start the app with the environment variable <code>SC26RE_DENSIFY_DIAG=1</code>: it writes <code>sc26re-densify-diag.txt</code> to Downloads.</p>
     </div>
   </section>
 </div>
