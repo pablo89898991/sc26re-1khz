@@ -758,6 +758,61 @@ static void hid_scan(void)
 	SetupDiDestroyDeviceInfoList(set);
 }
 
+/* a feature report the way a browser sends it: on the reading handle, overlapped
+ * (IOCTL_HID_SET_FEATURE), at the declared length. Over Bluetooth HidD_SetFeature on a second
+ * handle reported success but the controller never got it (diagnostics: Companion mode stayed off,
+ * while the same report from Brave turned it on). The second handle stays as a fallback. */
+#define SC_IOCTL_HID_SET_FEATURE 0x000B0191
+static int hid_set_feature(struct hdev *g, uint8_t *buf, int len)
+{
+	if(g->th && g->rd != INVALID_HANDLE_VALUE)
+	{
+		OVERLAPPED ov = { 0 };
+		DWORD got = 0;
+		int ok;
+
+		ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+		ok = DeviceIoControl(g->rd, SC_IOCTL_HID_SET_FEATURE, buf, (DWORD)len, NULL, 0, NULL, &ov);
+		if(!ok && GetLastError() == ERROR_IO_PENDING)
+		{
+			if(WaitForSingleObject(ov.hEvent, 300) == WAIT_OBJECT_0)
+			{
+				ok = GetOverlappedResult(g->rd, &ov, &got, FALSE);
+			}
+			else
+			{
+				CancelIoEx(g->rd, &ov);
+				GetOverlappedResult(g->rd, &ov, &got, TRUE);
+				SetLastError(ERROR_TIMEOUT);
+			}
+		}
+		DWORD e = GetLastError();
+
+		CloseHandle(ov.hEvent);
+		SetLastError(e);
+		if(ok)
+		{
+			return 1;
+		}
+	}
+	if(g->fe == INVALID_HANDLE_VALUE)
+	{
+		return 0;
+	}
+	int ok = HidD_SetFeature(g->fe, buf, (ULONG)len);
+
+	if(!ok && g->th)
+	{
+		/* Windows keeps a Bluetooth controller's device after it disconnects: a settings handle
+		 * from before it came back may take no reports any more: open it again and retry */
+		CloseHandle(g->fe);
+		g->fe = CreateFileA(g->path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+		                    OPEN_EXISTING, 0, NULL);
+		ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, (ULONG)len);
+	}
+	return ok;
+}
+
 static DWORD WINAPI hid_thread(LPVOID arg)
 {
 	(void)arg;
@@ -801,7 +856,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 				{
 					struct hdev *g = &devs[j];
 
-					if((pass == 0) != (j == i) || !g->used || g->dead || g->fe == INVALID_HANDLE_VALUE ||
+					if((pass == 0) != (j == i) || !g->used || g->dead || (g->fe == INVALID_HANDLE_VALUE && !g->th) ||
 					   g->feat_len < 64 || g->feat_len > (int)sizeof(buf) || g->base_len != h->base_len ||
 					   _strnicmp(g->path, h->path, (size_t)h->base_len) != 0)
 					{
@@ -810,21 +865,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 					memset(buf, 0, sizeof(buf));
 					buf[0] = 1;
 					memcpy(&buf[1], cmd, 63);
-					/* the ID and 63 bytes, as a browser sends it: over Bluetooth the controller declares 64
-					 * (65 with the ID) and the full length went out as a long write that the firmware
-					 * refuses, while Windows reported success (diagnostics: accel Z stayed 0) */
-					int ok = HidD_SetFeature(g->fe, buf, 64);
-
-					if(!ok && g->th)
-					{
-						/* Windows keeps a Bluetooth controller's device after it disconnects; a
-						 * settings handle from before it came back takes no feature reports any
-						 * more while reading still works: open it again and retry */
-						CloseHandle(g->fe);
-						g->fe = CreateFileA(g->path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-						                    NULL, OPEN_EXISTING, 0, NULL);
-						ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, 64);
-					}
+					int ok = hid_set_feature(g, buf, g->feat_len);
 					dv_hb[j] = ok ? 1 : -(long)GetLastError();
 					if(ok)
 					{
