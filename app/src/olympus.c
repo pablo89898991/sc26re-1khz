@@ -364,6 +364,139 @@ static void ofw_rotate(int32_t *x, int32_t *y, int32_t angle)
 	*y = (ny < 0 ? ny + 8191 : ny) >> 13;
 }
 
+/*
+ * Valve's trackpad core (stock 0x3d590): electrodes -> touch and a normalised 0..1 position, ported
+ * operation for operation (tools/ofw_emu checks it against the stock binary). Differences from
+ * this firmware's earlier version: the edge pressure pairs each axis' peak with the OTHER axis'
+ * position (as the stock code does), the release blend uses the stock lerp / fma rounding.
+ */
+struct ofw_core
+{
+	bool touched;     /* [0] */
+	float nx;         /* [4] */
+	float ny;         /* [8] */
+	int32_t tp;       /* [12] touch pressure */
+	int32_t ftp;      /* [16] filtered touch pressure */
+	float blend;      /* [20] */
+	int16_t thr_on;   /* [28] setting 72 */
+	int16_t thr_off;  /* [30] setting 73 */
+	bool cal_on;      /* [32] setting 66 > 0 */
+};
+
+/* 0x3c380 */
+static float ofw_lerp(float x, float x0, float x1, float y0, float y1)
+{
+	float t = (x - x0) / (x1 - x0);
+	float u = 1.0f;
+
+	if(!(t > 1.0f))
+	{
+		u = t >= 0.0f ? t : 0.0f;
+	}
+	return fmaf(u, y1 - y0, y0);
+}
+
+/* 0x4fc3c */
+static float ofw_centroid(const int32_t *v)
+{
+	int32_t w = 0, t = 0;
+
+	for(int i = 0; i < 8; ++i)
+	{
+		w += i * v[i];
+		t += v[i];
+	}
+	return ((float)w / (float)t) / 7.0f;
+}
+
+static float ofw_edge(float v)
+{
+	float d = fabsf(v - 0.5f);
+
+	if(d > 0.35f)
+	{
+		float e = d - 0.35f;
+		float a = (e * 7.0f) * e;
+
+		v = v > 0.5f ? v + a : v - a;
+	}
+	return v;
+}
+
+/* 0x3d544 */
+static int32_t ofw_edge_pressure(int32_t peak, float v)
+{
+	float d = fabsf(v - 0.5f);
+
+	if(d > 0.35f)
+	{
+		return (int32_t)((float)peak * ofw_lerp(d, 0.35f, 0.5f, 1.0f, 3.0f));
+	}
+	return peak;
+}
+
+__attribute__((noinline, used)) void olympus_pad_core(struct ofw_core *c, const int32_t *xs,
+                                                      const int32_t *ys, const float *cal)
+{
+	const float px = c->nx, py = c->ny;
+	int32_t a[8], b[8], pa = INT32_MIN, pb = INT32_MIN, ea, eb;
+	float x, y;
+
+	for(int i = 0; i < 8; ++i)
+	{
+		a[i] = MAX(xs[i], 40) - 40;
+		pa = MAX(pa, a[i]);
+		b[i] = MAX(ys[i], 40) - 40;
+		pb = MAX(pb, b[i]);
+	}
+	if(!c->touched && c->thr_on > 3 * MAX(pa, pb))
+	{
+		c->nx = 0.5f;
+		c->ny = 0.5f;
+		return;
+	}
+	x = ofw_edge(ofw_centroid(a));
+	if(c->cal_on)
+	{
+		x = (x - cal[0]) / cal[1];
+	}
+	c->nx = x;
+	y = ofw_edge(ofw_centroid(b));
+	if(c->cal_on)
+	{
+		y = (y - cal[2]) / cal[3];
+	}
+	c->ny = y;
+	ea = ofw_edge_pressure(pa, y);
+	eb = ofw_edge_pressure(pb, x);
+	c->tp = MAX(eb, ea);
+	if(!c->touched)
+	{
+		c->ftp = c->tp;
+		c->touched = c->tp > c->thr_on;
+	}
+	else
+	{
+		int32_t f = (7 * c->ftp + c->tp) / 8;
+		float blend = 1.0f;
+
+		c->ftp = f;
+		if(c->tp > c->thr_off && c->thr_off < f - 200 && c->tp < f - 200)
+		{
+			blend = ofw_lerp((float)c->tp, (float)c->thr_off, (float)(f - 200), 0.2f, 1.0f);
+		}
+		c->blend = blend;
+		c->nx = fmaf(x - px, blend, px);
+		c->ny = fmaf(y - py, blend, py);
+		c->touched = c->tp > c->thr_off;
+	}
+	if(!c->touched)
+	{
+		c->nx = 0.5f;
+		c->ny = 0.5f;
+	}
+}
+
 struct olympus_steam_pad
 {
 	bool filter;     /* setting 65 */
@@ -397,6 +530,7 @@ struct olympus_pad_state
 	struct one_euro_filter euro_x;
 	struct one_euro_filter euro_y;
 	uint32_t euro_last_cycles;
+	struct ofw_core core;
 	struct ofw_euro ofw_x;
 	struct ofw_euro ofw_y;
 	struct ofw_stab stab;
@@ -404,30 +538,9 @@ struct olympus_pad_state
 	int16_t filtered_pressure;
 };
 
-struct olympus_axis_calibration
-{
-	float x_offset;
-	float x_scale;
-	float y_offset;
-	float y_scale;
-};
-
 static struct olympus_pad_state left_pad;
 static struct olympus_pad_state right_pad;
 
-static const struct olympus_axis_calibration left_axis_cal = {
-	.x_offset = -0.01f,
-	.x_scale = 0.90f,
-	.y_offset = 0.05f,
-	.y_scale = 0.91f,
-};
-
-static const struct olympus_axis_calibration right_axis_cal = {
-	.x_offset = 0.11f,
-	.x_scale = 0.88f,
-	.y_offset = 0.05f,
-	.y_scale = 0.91f,
-};
 
 static int16_t registry_setting_or_default(uint8_t id, int16_t fallback)
 {
@@ -962,80 +1075,6 @@ static int olympus_check_descriptor(void)
 	return 0;
 }
 
-static float electrode_centroid(const int16_t *samples, bool reverse, int32_t *peak)
-{
-	int32_t weighted = 0;
-	int32_t total = 0;
-
-	*peak = 0;
-	for(int i = 0; i < 8; ++i)
-	{
-		int index = reverse ? 7 - i : i;
-		int32_t value = MAX((int32_t)samples[index] - OLYMPUS_ELECTRODE_BASELINE, 0);
-
-		weighted += i * value;
-		total += value;
-		*peak = MAX(*peak, value);
-	}
-
-	if(total == 0)
-	{
-		return 0.5f;
-	}
-
-	return ((float)weighted / (float)total) / 7.0f;
-}
-
-static float expand_edge_position(float normalized)
-{
-	float distance = fabsf(normalized - 0.5f);
-
-	if(distance > 0.35f)
-	{
-		float adjustment = (distance - 0.35f) * 7.0f * (distance - 0.35f);
-
-		normalized += normalized > 0.5f ? adjustment : -adjustment;
-	}
-
-	return normalized;
-}
-
-static float lerp_clamped(float x, float x0, float x1, float y0, float y1)
-{
-	if(x <= x0)
-	{
-		return y0;
-	}
-	if(x >= x1)
-	{
-		return y1;
-	}
-
-	return y0 + ((x - x0) * (y1 - y0)) / (x1 - x0);
-}
-
-static int32_t scale_touch_pressure_at_edge(int32_t peak, float normalized)
-{
-	float distance = fabsf(normalized - 0.5f);
-	float scale;
-
-	if(distance <= 0.35f)
-	{
-		return peak;
-	}
-
-	scale = lerp_clamped(distance, 0.35f, 0.5f, 1.0f, 3.0f);
-	return (int32_t)((float)peak * scale);
-}
-
-static void apply_axis_calibration(bool right, float *normalized_x, float *normalized_y)
-{
-	const struct olympus_axis_calibration *cal = right ? &right_axis_cal : &left_axis_cal;
-
-	*normalized_x = (*normalized_x - cal->x_offset) / cal->x_scale;
-	*normalized_y = (*normalized_y - cal->y_offset) / cal->y_scale;
-}
-
 static uint16_t scale_pad_pressure(bool right, float normalized)
 {
 	float low;
@@ -1291,52 +1330,32 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	pressure_click_enabled = pad_pressure_enabled(right, &pressure_activation);
 	pressure_click_threshold = pad_click_threshold(right, state->pad_clicked);
 
-	normalized_x = expand_edge_position(electrode_centroid(x_samples, true, &peak_x));
-	normalized_y = expand_edge_position(electrode_centroid(y_samples, true, &peak_y));
-	apply_axis_calibration(right, &normalized_x, &normalized_y);
-	peak = MAX(peak_x, peak_y);
-	touch_pressure = MAX(scale_touch_pressure_at_edge(peak_x, normalized_x),
-	                     scale_touch_pressure_at_edge(peak_y, normalized_y));
-
-	if(!state->touched && touch_threshold > 3 * peak)
+	/* stock 0x3d590 via the driver 0x3d1e8: electrodes reversed as the stock parse 0x3d788 does */
 	{
-		normalized_x = 0.5f;
-		normalized_y = 0.5f;
-	}
-	else if(state->touched)
-	{
-		int32_t filtered = (7 * state->filtered_touch_pressure + touch_pressure) / 8;
-		float blend = 1.0f;
+		static const float cal_left[4] = { -0.01f, 0.90f, 0.05f, 0.91f };   /* stock 0x5673c */
+		static const float cal_right[4] = { 0.11f, 0.88f, 0.05f, 0.91f };   /* stock 0x5674c */
+		int32_t xs[8], ys[8];
 
-		state->filtered_touch_pressure = filtered;
-		if(touch_pressure > release_threshold &&
-		   release_threshold < filtered - 200 &&
-		   touch_pressure < filtered - 200)
+		for(int i = 0; i < 8; ++i)
 		{
-			blend = lerp_clamped((float)touch_pressure, (float)release_threshold,
-			                     (float)(filtered - 200), 0.2f, 1.0f);
+			xs[i] = x_samples[7 - i];
+			ys[i] = y_samples[7 - i];
 		}
-
-		normalized_x = state->filtered_x + (normalized_x - state->filtered_x) * blend;
-		normalized_y = state->filtered_y + (normalized_y - state->filtered_y) * blend;
-		state->filtered_x = normalized_x;
-		state->filtered_y = normalized_y;
-		state->touched = touch_pressure > release_threshold;
-	}
-	else
-	{
-		state->filtered_touch_pressure = touch_pressure;
-		state->filtered_x = normalized_x;
-		state->filtered_y = normalized_y;
-		state->touched = touch_pressure > touch_threshold;
-	}
-
-	if(!state->touched)
-	{
-		normalized_x = 0.5f;
-		normalized_y = 0.5f;
-		state->filtered_x = normalized_x;
-		state->filtered_y = normalized_y;
+		state->core.thr_on = (int16_t)touch_threshold;
+		state->core.thr_off = (int16_t)release_threshold;
+		state->core.cal_on = true;
+		olympus_pad_core(&state->core, xs, ys, right ? cal_right : cal_left);
+		state->touched = state->core.touched;
+		normalized_x = state->core.nx;
+		normalized_y = state->core.ny;
+		touch_pressure = state->core.tp;
+		peak_x = peak_y = 0;
+		for(int i = 0; i < 8; ++i)
+		{
+			peak_x = MAX(peak_x, MAX(xs[i], 40) - 40);
+			peak_y = MAX(peak_y, MAX(ys[i], 40) - 40);
+		}
+		peak = MAX(peak_x, peak_y);
 	}
 
 	struct olympus_steam_pad sp = olympus_steam_pad_settings(state);
