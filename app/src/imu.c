@@ -589,7 +589,8 @@ static void load_cached_imu_report(struct controller_report *report)
  * IMU_COMPANION_MARK. The Companion moves the cursor from these totals at its own rate (it fills
  * the time between reports from the last speed). No heartbeat for that long: back to mouse reports.
  */
-#define IMU_COMPANION_TIMEOUT_MS 600U
+/* the heartbeat comes once a second: each one takes the Puck's settings channel for a moment */
+#define IMU_COMPANION_TIMEOUT_MS 2500U
 #define IMU_COMPANION_MARK       0x5C26
 static atomic_t companion_seen_ms;
 static volatile int16_t companion_sum_x;

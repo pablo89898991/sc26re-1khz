@@ -458,7 +458,7 @@ static void *out_thread(void *arg)
  * slows down input in a hidden window, and over the Puck it passed ~280 of ~770 reports a
  * second. Now this program opens the controller's HID devices itself (Windows HID, Linux
  * hidraw), next to Steam and the browser:
- *  - every 200 ms it tells the controller that the Companion runs (feature report 1, delete
+ *  - once a second it tells the controller that the Companion runs (feature report 1, delete
  *    setting "sc26re/companion"); the controller (firmware v51.22+) then puts the gyro mouse
  *    movement in the pad report: running totals in accel X / Y, marker 0x5C26 in accel Z;
  *  - pad reports (0x42 USB / Puck, 0x45 Bluetooth) with the marker feed the cursor; one
@@ -677,7 +677,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 {
 	(void)arg;
 	uint8_t cmd[63], buf[256];
-	DWORD last_scan = 0;
+	DWORD last_scan = 0, last_hb = 0;
 
 	hb_command(cmd);
 	while(!quit)
@@ -689,6 +689,14 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 			last_scan = now ? now : 1;
 			hid_scan();
 		}
+		/* once a second (the controller waits 2.5 s): every heartbeat takes the Puck's settings
+		 * channel for a moment, and pages reading settings wait behind it */
+		if(last_hb != 0 && now - last_hb < 1000)
+		{
+			Sleep(100);
+			continue;
+		}
+		last_hb = now ? now : 1;
 		EnterCriticalSection(&dlk);
 		for(int i = 0; i < MAX_DEV; ++i)
 		{
@@ -704,7 +712,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 			(void)HidD_SetFeature(h->fe, buf, (ULONG)h->feat_len);
 		}
 		LeaveCriticalSection(&dlk);
-		Sleep(200);
+		Sleep(100);
 	}
 	return 0;
 }
@@ -814,7 +822,7 @@ static void *hid_thread(void *arg)
 			last_scan = now;
 			hid_scan();
 		}
-		if(now - last_hb >= 0.2)
+		if(now - last_hb >= 1.0)
 		{
 			last_hb = now;
 			for(int i = 0; i < MAX_DEV; ++i)
