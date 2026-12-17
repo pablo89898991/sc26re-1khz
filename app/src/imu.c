@@ -2311,7 +2311,7 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			gm_last_us = now_us;
 		}
 		if(transport_usb_state_reports_allowed() && imu_paces_usb() &&
-		   sc26re_cfg_get(SC26RE_CFG_REPORT_RATE) >= 1000)
+		   sc26re_cfg_get(SC26RE_CFG_REPORT_RATE) >= 1000 && sc26re_cfg_get(SC26RE_CFG_RATE_STOCK) != 1)
 		{
 			/*
 			 * Send the new sample right here with the report loop's latest
