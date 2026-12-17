@@ -113,6 +113,10 @@ enum sc26re_cfg_id
 	SC26RE_CFG_IMU_STOCK,      /* IMU as the stock firmware runs it (for adapters such as the Brook), from the next power-on: 1 on */
 	SC26RE_CFG_TP_STOCK,       /* trackpads as the stock firmware runs them: 250 frames/s, One Euro at a fixed 250/s, Steam's smoothing / click / noise (1 on) */
 	SC26RE_CFG_GRIP_STOCK,     /* grip touch sensors as the stock firmware: no hands-off drift tracking (1 on) */
+	SC26RE_CFG_STICK_STOCK,    /* sticks as the stock firmware: raw SAADC counts, Valve's calibration math, setting 46 (1 on) */
+	SC26RE_CFG_TRIG_STOCK,     /* triggers as the stock firmware: Valve's calibration math and click, no sc26re extras (1 on) */
+	SC26RE_CFG_STOUCH_STOCK,   /* stick touch as stock: also on with the stick pushed past 12000 (1 on) */
+	SC26RE_CFG_PCLICK_STOCK,   /* trackpad pressure click as stock: only with a touch (1 on) */
 	SC26RE_CFG_COUNT,
 };
 

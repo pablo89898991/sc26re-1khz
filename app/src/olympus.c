@@ -1514,6 +1514,22 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 	           &right_x, &right_y, &right_pressure, &right_touched, &right_stick_touched,
 	           &right_clicked, &right_grip_touched, &debug.right);
 	click_suppress_mask = registry_setting_or_default(IBEX_SETTING_OLYMPUS_CLICK_SUPPRESS_MASK, 3);
+	/* stock pressure click (0x1c860): reported only with a touch (sc26re keeps it without one) */
+	if(sc26re_cfg_get(SC26RE_CFG_PCLICK_STOCK) == 1)
+	{
+		left_clicked = left_clicked && left_touched;
+		right_clicked = right_clicked && right_touched;
+	}
+	/* stock stick touch (0x1c6a4): also on while that stick is pushed past 12000 (octagon distance) */
+	if(sc26re_cfg_get(SC26RE_CFG_STOUCH_STOCK) == 1)
+	{
+		int16_t sx, sy;
+
+		analog_stick_last(0, &sx, &sy);
+		left_stick_touched = left_stick_touched || ofw_distance(sx, sy) > 12000U;
+		analog_stick_last(1, &sx, &sy);
+		right_stick_touched = right_stick_touched || ofw_distance(sx, sy) > 12000U;
+	}
 
 	if(left_stick_touched && (click_suppress_mask & BIT(0)))
 	{

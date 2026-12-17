@@ -131,6 +131,10 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 	[SC26RE_CFG_IMU_STOCK] = { "imu_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_TP_STOCK] = { "tp_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_GRIP_STOCK] = { "grip_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_STICK_STOCK] = { "stick_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_TRIG_STOCK] = { "trig_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_STOUCH_STOCK] = { "stouch_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_PCLICK_STOCK] = { "pclick_stock", 0, 0, 1, NO_REGISTRY, 1 },
 };
 
 static int16_t values[SC26RE_CFG_COUNT];

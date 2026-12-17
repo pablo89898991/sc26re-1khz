@@ -20,6 +20,9 @@
 #include "calibration.h"
 #include "haptics.h"
 #include "ibex_settings_registry.h"
+#include "charge_mode.h"
+#include <math.h>
+#include <zephyr/sys/atomic.h>
 
 LOG_MODULE_REGISTER(analog);
 
@@ -771,6 +774,433 @@ K_MUTEX_DEFINE(analog_lock);
 
 BUILD_ASSERT(ARRAY_SIZE(analog_channels) == ANALOG_CHANNEL_COUNT);
 
+/*
+ * v51.22 stock sticks / triggers: Valve's 6AE90BC5 code, ported 1:1 and checked against it in the
+ * ARM emulator (tools/ofw_emu/analog_test.py).
+ *
+ * ofw_norm is Valve's range normaliser (init 0x3c54c, step 0x3c590), laid out byte for byte as
+ * theirs: the stick halves, the triggers and the trackpad pressure all use it.
+ */
+struct ofw_norm
+{
+	float alpha;     /* [0]  low-pass for range tracking */
+	float filt;      /* [4]  */
+	float min;       /* [8]  */
+	float max;       /* [12] */
+	uint8_t invert;  /* [16] */
+	uint8_t clamp;   /* [17] */
+	uint8_t pad0[2];
+	float trim;      /* [20] % of the range cut off */
+	float act;       /* [24] click point 0..1 */
+	float hyst;      /* [28] */
+	uint8_t click;   /* [32] */
+	uint8_t pad1[3];
+	float last;      /* [36] */
+	uint8_t one_side;/* [40] trim only at one end */
+	uint8_t track;   /* [41] widen the range with the reading */
+	uint8_t pad2[2];
+};
+BUILD_ASSERT(sizeof(struct ofw_norm) == 44);
+
+struct ofw_axis /* 0x1c924: the half above the centre, the half below, the centre */
+{
+	struct ofw_norm pos;
+	struct ofw_norm neg;
+	int32_t center;
+};
+BUILD_ASSERT(sizeof(struct ofw_axis) == 92);
+
+struct ofw_trigger /* 0x1c9c8 */
+{
+	struct ofw_norm n;
+	uint8_t on;
+};
+
+__attribute__((noinline)) void ofw_norm_init(struct ofw_norm *n, float trim, float alpha, int32_t min,
+                                             int32_t max, uint8_t one_side)
+{
+	n->one_side = one_side;
+	n->hyst = 10.0f;
+	n->min = (float)min;
+	n->max = (float)max;
+	n->trim = trim;
+	n->alpha = alpha;
+	n->filt = 0.0f;
+	n->clamp = 1;
+	n->act = 0.0f;
+	n->click = 0;
+	n->track = 1;
+}
+
+__attribute__((noinline)) float ofw_norm_step(struct ofw_norm *n, int32_t iv)
+{
+	float v = (float)iv;
+	float f = n->filt;
+	float mn, mx, range, t, span, base, out, a;
+	uint8_t inv = n->invert, click;
+
+	/* stock: the first reading starts the low-pass (the "it eq" there still sees filt == 0) */
+	f = f != 0.0f ? fmaf(n->alpha, v - f, f) : v;
+	n->last = v;
+	mx = n->max;
+	n->filt = f;
+	if(mx == 0.0f)
+	{
+		n->min = n->max = mx = f;
+	}
+	if(n->track)
+	{
+		if(mx < f && !inv)
+		{
+			n->max = f;
+		}
+		if(n->min > f && inv)
+		{
+			n->min = f;
+		}
+	}
+	mn = n->min;
+	mx = n->max;
+	range = mx - mn;
+	if(range == 0.0f)
+	{
+		return 0.0f;
+	}
+	t = (n->trim * 0.01f) * range;
+	if(n->one_side)
+	{
+		span = range - t;
+		base = inv ? mn + t : mn;
+	}
+	else
+	{
+		span = fmaf(-t, 2.0f, range);
+		base = mn + t;
+	}
+	out = (v - base) / span;
+	if(n->clamp)
+	{
+		if(out > 1.0f)
+		{
+			out = 1.0f;
+		}
+		else if(out < 0.0f)
+		{
+			out = 0.0f;
+		}
+	}
+	click = n->click;
+	a = n->act;
+	if(inv)
+	{
+		a = 1.0f - a;
+		click ^= 1U;
+	}
+	if(click)
+	{
+		if(a - n->hyst > out)
+		{
+			n->click = inv;
+		}
+	}
+	else if(a + n->hyst < out)
+	{
+		n->click = inv ^ 1U;
+	}
+	if(inv)
+	{
+		out = 1.0f - out;
+	}
+	return out;
+}
+
+static int32_t ofw_f2i_sat(float v) /* vcvt.s32.f32 */
+{
+	if(!(v == v))
+	{
+		return 0;
+	}
+	if(v >= 2147483520.0f)
+	{
+		return INT32_MAX;
+	}
+	if(v <= -2147483648.0f)
+	{
+		return INT32_MIN;
+	}
+	return (int32_t)v;
+}
+
+static uint32_t ofw_f2u_sat(float v) /* vcvt.u32.f32 */
+{
+	if(!(v == v) || v <= 0.0f)
+	{
+		return 0;
+	}
+	if(v >= 4294967040.0f)
+	{
+		return UINT32_MAX;
+	}
+	return (uint32_t)v;
+}
+
+/* 0x1c924: cal = min, max, centre low, centre high (SAADC counts) */
+__attribute__((noinline)) void ofw_axis_init(struct ofw_axis *a, const uint16_t cal[4])
+{
+	a->center = ((int32_t)cal[2] + cal[3]) >> 1;
+	ofw_norm_init(&a->pos, 10.0f, 0.15f, a->center, cal[1], 1);
+	a->pos.invert = 0;
+	a->pos.track = 0;
+	ofw_norm_init(&a->neg, 10.0f, 0.15f, cal[0], a->center, 1);
+	a->neg.invert = 1;
+	a->neg.track = 0;
+}
+
+/* 0x1c994 */
+__attribute__((noinline)) int16_t ofw_axis_step(struct ofw_axis *a, int32_t v)
+{
+	float n = v > a->center ? ofw_norm_step(&a->pos, v) : -ofw_norm_step(&a->neg, v);
+
+	return (int16_t)ofw_f2i_sat(n * 32767.0f);
+}
+
+/* 0x45244: both axes, each needs 200 counts from the centre to both ends */
+static bool ofw_stick_init(struct ofw_axis ax[2], const uint16_t x[4], const uint16_t y[4])
+{
+	const uint16_t *c[2] = { x, y };
+
+	memset(ax, 0, 2 * sizeof(*ax));
+	for(int i = 0; i < 2; ++i)
+	{
+		if((uint32_t)((int32_t)c[i][1] - c[i][3] + 199) <= 398U ||
+		   (uint32_t)((int32_t)c[i][2] - c[i][0] + 199) <= 398U)
+		{
+			return false;
+		}
+	}
+	ofw_axis_init(&ax[0], x);
+	ofw_axis_init(&ax[1], y);
+	return true;
+}
+
+/* 0x1c9c8: pressed / idle in SAADC counts; setting = trigger_threshold_percent (68) */
+__attribute__((noinline)) void ofw_trigger_init(struct ofw_trigger *t, int32_t pressed, int32_t idle,
+                                                uint8_t inverted, int16_t setting)
+{
+	int32_t d = pressed - idle;
+	float hi = (float)(uint32_t)idle, lo = (float)(uint32_t)pressed;
+
+	t->on = (d < 0 ? -d : d) > 99;
+	if(!t->on)
+	{
+		return;
+	}
+	if(inverted)
+	{
+		hi = hi / 0.98f;
+	}
+	else
+	{
+		lo = lo * 0.98f;
+	}
+	ofw_norm_init(&t->n, 5.0f, 1.0f, ofw_f2i_sat(hi), ofw_f2i_sat(lo), 0);
+	t->n.track = 0;
+	t->n.invert = inverted;
+	t->n.act = (float)(uint32_t)(int32_t)setting / 100.0f;
+	t->n.hyst = 5.0f / 100.0f;
+}
+
+/* 0x1ca60 */
+__attribute__((noinline)) uint16_t ofw_trigger_step(struct ofw_trigger *t, int32_t v, uint8_t *click)
+{
+	if(!t->on)
+	{
+		*click = 0;
+		return 0;
+	}
+	uint16_t out = (uint16_t)ofw_f2u_sat(ofw_norm_step(&t->n, v) * 32767.0f);
+
+	*click = t->n.click;
+	return out;
+}
+
+/* 0x3f2fc: millivolts to SAADC counts, full = the millivolts of count 4095 on that channel */
+__attribute__((noinline)) uint16_t ofw_mv_to_counts(int32_t full, uint16_t mv)
+{
+	float step = (float)full / 4095.0f;
+	float r = (float)(int32_t)mv / step;
+
+	if(!(r > 0.0f))
+	{
+		return 0;
+	}
+	if(r >= 65535.0f)
+	{
+		return UINT16_MAX;
+	}
+	return (uint16_t)(uint32_t)r;
+}
+
+/* 0x1e2ae: on the Puck (charging contacts), boards past hardware id 71 shift the stick calibration
+ * (millivolts, 0x56be4 / 0x56bf4): x / y of min, max, centre low, centre high; clamp 0..65535 */
+static const int16_t ofw_dock_dx[2][4] = { { -15, -15, -15, -15 }, { 20, 20, 20, 20 } };
+static const int16_t ofw_dock_dy[2][4] = { { -80, -28, -65, -65 }, { 46, 16, 32, 32 } };
+
+static uint16_t ofw_dock_add(uint16_t v, int16_t d)
+{
+	int32_t r = (int32_t)v + d;
+
+	return r <= 0 ? 0 : r > 65534 ? 0xFFFF : (uint16_t)r;
+}
+
+static uint32_t ofw_hardware_id(void)
+{
+	if(*(const volatile uint32_t *)0x10001080u == 0xac32a429u)
+	{
+		return *(const volatile uint32_t *)0x10001084u;
+	}
+	return UINT32_MAX;
+}
+
+static int32_t ofw_full_mv(int channel)
+{
+	int32_t full = 4095;
+
+	return adc_raw_to_millivolts_dt(&analog_channels[channel], &full) ? 0 : full;
+}
+
+static int16_t ofw_counts_to_mv(int channel, int32_t counts) /* 0x3f380: usat16 */
+{
+	int32_t mv = counts;
+
+	if(adc_raw_to_millivolts_dt(&analog_channels[channel], &mv))
+	{
+		return 0;
+	}
+	return (int16_t)(uint16_t)CLAMP(mv, 0, UINT16_MAX);
+}
+
+/* last stick outputs, as stock keeps them for the trackpads' "thumb on the stick" (0x2000cf20/24) */
+static atomic_t stick_out[2];
+
+void analog_stick_last(int side, int16_t *x, int16_t *y)
+{
+	uint32_t v = (uint32_t)atomic_get(&stick_out[side & 1]);
+
+	*x = (int16_t)(v & 0xFFFF);
+	*y = (int16_t)(v >> 16);
+}
+
+static void stick_out_set(int side, int16_t x, int16_t y)
+{
+	atomic_set(&stick_out[side], (atomic_val_t)(((uint32_t)(uint16_t)y << 16) | (uint16_t)x));
+}
+
+struct ofw_analog_key
+{
+	struct stick_calibration s[2];
+	struct trigger_calibration t[2];
+	int16_t trig_setting;
+	bool docked;
+};
+
+static struct ofw_axis ofw_sticks[2][2];
+static bool ofw_stick_on[2];
+static struct ofw_trigger ofw_triggers[2];
+static struct ofw_analog_key ofw_key;
+static bool ofw_key_valid;
+
+/* stock re-initialises on a calibration or setting 68 change and on the Puck flag (0x1e058) */
+static void ofw_analog_setup(const struct analog_calibration_snapshot *cal)
+{
+	struct ofw_analog_key key = { 0 };
+	int16_t setting = 90;
+	bool shift = false;
+
+	(void)ibex_setting_get(SETTING_TRIGGER_THRESHOLD_PERCENT, &setting);
+	key.s[0] = cal->stick_left;
+	key.s[1] = cal->stick_right;
+	key.t[0] = cal->trigger_left;
+	key.t[1] = cal->trigger_right;
+	key.trig_setting = setting;
+	key.docked = charge_mode_dock_led_active();
+	if(ofw_key_valid && memcmp(&key, &ofw_key, sizeof(key)) == 0)
+	{
+		return;
+	}
+	ofw_key = key;
+	ofw_key_valid = true;
+	shift = key.docked && ofw_hardware_id() > 71U;
+
+	int32_t full_stick = ofw_full_mv(ANALOG_STICK_LEFT_X);
+	int32_t full_trig = ofw_full_mv(ANALOG_TRIGGER_LEFT);
+
+	for(int i = 0; i < 2; ++i)
+	{
+		const struct trigger_calibration *t = &key.t[i];
+
+		if(t->type == 2U || t->type == 0x81U)
+		{
+			ofw_trigger_init(&ofw_triggers[i], ofw_mv_to_counts(full_trig, t->pressed),
+			                 ofw_mv_to_counts(full_trig, t->idle), t->inverted, setting);
+		}
+		else
+		{
+			ofw_triggers[i].on = false; /* 0x452d8 */
+		}
+
+		const struct stick_calibration *c = &key.s[i];
+		uint16_t x[4] = { c->x_min, c->x_max, c->x_center_min, c->x_center_max };
+		uint16_t y[4] = { c->y_min, c->y_max, c->y_center_min, c->y_center_max };
+
+		ofw_stick_on[i] = false; /* 0x452a6 */
+		if(c->type != 2U && c->type != 0x81U)
+		{
+			continue;
+		}
+		if(shift)
+		{
+			for(int k = 0; k < 4; ++k)
+			{
+				x[k] = ofw_dock_add(x[k], ofw_dock_dx[i][k]);
+				y[k] = ofw_dock_add(y[k], ofw_dock_dy[i][k]);
+			}
+		}
+		for(int k = 0; k < 4; ++k)
+		{
+			x[k] = ofw_mv_to_counts(full_stick, x[k]);
+			y[k] = ofw_mv_to_counts(full_stick, y[k]);
+		}
+		ofw_stick_on[i] = ofw_stick_init(ofw_sticks[i], x, y);
+	}
+}
+
+/* 0x1e130: one stick from SAADC counts, as stock, with setting 46 enable_raw_joystick */
+static void ofw_stick_report(int side, int32_t cx, int32_t cy, int16_t *ox, int16_t *oy)
+{
+	int16_t mode = 0;
+	int16_t x = 0, y = 0;
+
+	(void)ibex_setting_get(SETTING_ENABLE_RAW_JOYSTICK, &mode);
+	if(mode == 1 || mode == 2)
+	{
+		x = mode == 1 ? ofw_counts_to_mv(ANALOG_STICK_LEFT_X, cx) : (int16_t)cx;
+		y = mode == 1 ? ofw_counts_to_mv(ANALOG_STICK_LEFT_X, cy) : (int16_t)cy;
+		stick_out_set(side, 0, y);
+	}
+	else
+	{
+		if(ofw_stick_on[side])
+		{
+			x = ofw_axis_step(&ofw_sticks[side][0], cx);
+			y = ofw_axis_step(&ofw_sticks[side][1], cy);
+		}
+		stick_out_set(side, x, y);
+	}
+	*ox = x;
+	*oy = y;
+}
+
 static int16_t scale_stick_axis(int32_t sample, uint16_t min, uint16_t max, uint16_t center_min,
                                 uint16_t center_max)
 {
@@ -1128,8 +1558,12 @@ int analog_read_report(struct controller_report *report)
 	 * Each extra sampling round costs ~170 us of SAADC time in the report loop; over USB
 	 * at 1 kHz fewer rounds are used (CONFIG_IBEX_ANALOG_USB_SAMPLES).
 	 */
-	const size_t sample_count = analog_fast_link() ?
+	const bool stock_sticks = sc26re_cfg_get(SC26RE_CFG_STICK_STOCK) == 1;
+	const bool stock_triggers = sc26re_cfg_get(SC26RE_CFG_TRIG_STOCK) == 1;
+	/* stock averages 4 rounds (0x3f444) */
+	const size_t sample_count = (analog_fast_link() && !stock_sticks && !stock_triggers) ?
 	    MIN(CONFIG_IBEX_ANALOG_USB_SAMPLES, ANALOG_SAMPLE_COUNT) : ANALOG_SAMPLE_COUNT;
+	int32_t counts[ANALOG_CHANNEL_COUNT];
 	struct adc_sequence_options options = {
 		.extra_samplings = sample_count - 1,
 	};
@@ -1173,6 +1607,7 @@ int analog_read_report(struct controller_report *report)
 	for(size_t channel = 0; channel < ANALOG_CHANNEL_COUNT; ++channel)
 	{
 		averaged[channel] /= (int32_t)sample_count;
+		counts[channel] = (uint16_t)averaged[channel]; /* stock stores int16, reads it back as uint16 */
 		if(channel == ANALOG_TRIGGER_LEFT)
 		{
 			trigger_raw[0] = averaged[channel];
@@ -1197,6 +1632,10 @@ int analog_read_report(struct controller_report *report)
 		                                      averaged[ANALOG_TRIGGER_RIGHT]});
 	}
 	calibration_analog_snapshot(&calibration);
+	if(stock_sticks || stock_triggers)
+	{
+		ofw_analog_setup(&calibration); /* before sc26re's trigger direction guess touches it */
+	}
 	trigger_learn_rest(0, averaged[ANALOG_TRIGGER_LEFT]);
 	trigger_learn_rest(1, averaged[ANALOG_TRIGGER_RIGHT]);
 	trigger_apply_direction(0, averaged[ANALOG_TRIGGER_LEFT], &calibration.trigger_left);
@@ -1246,6 +1685,64 @@ int analog_read_report(struct controller_report *report)
 	    scale_stick_axis(averaged[ANALOG_STICK_RIGHT_Y], calibration.stick_right.y_min,
 	                     calibration.stick_right.y_max, calibration.stick_right.y_center_min,
 	                     calibration.stick_right.y_center_max);
+	if(stock_sticks)
+	{
+		int16_t sx[2], sy[2];
+
+		ofw_stick_report(0, counts[ANALOG_STICK_LEFT_X], counts[ANALOG_STICK_LEFT_Y], &sx[0], &sy[0]);
+		ofw_stick_report(1, counts[ANALOG_STICK_RIGHT_X], counts[ANALOG_STICK_RIGHT_Y], &sx[1], &sy[1]);
+		report->stick_left_x = sx[0];
+		report->stick_left_y = sy[0];
+		report->stick_right_x = sx[1];
+		report->stick_right_y = sy[1];
+	}
+	else
+	{
+		stick_out_set(0, report->stick_left_x, report->stick_left_y);
+		stick_out_set(1, report->stick_right_x, report->stick_right_y);
+	}
+	if(stock_triggers)
+	{
+		/* 0x4549c: setting 62 trigger_mode 1 = millivolts, 2 = counts, no click; else calibrated */
+		int16_t tmode = 0;
+		uint8_t click[2] = { 0, 0 };
+		int16_t out_v[2] = { 0, 0 };
+		const int ch[2] = { ANALOG_TRIGGER_LEFT, ANALOG_TRIGGER_RIGHT };
+
+		(void)ibex_setting_get(TRIGGER_MODE_SETTING, &tmode);
+		trigger_mode_dbg = (uint8_t)tmode;
+		for(int i = 0; i < 2; ++i)
+		{
+			if(tmode == 1)
+			{
+				out_v[i] = ofw_counts_to_mv(ch[i], counts[ch[i]]);
+			}
+			else if(tmode == 2)
+			{
+				out_v[i] = (int16_t)counts[ch[i]];
+			}
+			else
+			{
+				out_v[i] = (int16_t)ofw_trigger_step(&ofw_triggers[i], counts[ch[i]], &click[i]);
+			}
+		}
+		report->trigger_left = out_v[0];
+		report->trigger_right = out_v[1];
+		haptics_trigger_update(report->trigger_left, report->trigger_right);
+		atomic_set(&triggers_active, tmode == 0 && (report->trigger_left > INT16_MAX / 20 ||
+		                                            report->trigger_right > INT16_MAX / 20));
+		if(click[0])
+		{
+			report->buttons |= BIT(CONTROLLER_BUTTON_LEFT_TRIGGER_CLICK);
+		}
+		if(click[1])
+		{
+			report->buttons |= BIT(CONTROLLER_BUTTON_RIGHT_TRIGGER_CLICK);
+		}
+		trigger_left_click_latched = false;
+		trigger_right_click_latched = false;
+		return 0;
+	}
 	report->trigger_left =
 	    trigger_to_report(averaged[ANALOG_TRIGGER_LEFT], &calibration.trigger_left);
 	report->trigger_right =

@@ -24,3 +24,5 @@ void analog_stick_cal_state(uint8_t *out);
 bool analog_triggers_active(void);
 struct controller_report;
 void analog_trigger_debug_quat(struct controller_report *report);
+/* the last stick outputs (side 0 left, 1 right), as stock keeps them for the trackpads */
+void analog_stick_last(int side, int16_t *x, int16_t *y);
