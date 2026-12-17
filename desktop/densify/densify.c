@@ -549,6 +549,7 @@ struct hdev
 	int used, dead, stale;
 	char path[512];
 	int base_len;         /* path length before "&col": collections of one device share it */
+	volatile double rx_any; /* opened, or the last input report of any kind */
 	HANDLE rd, fe;        /* reading (overlapped) and the heartbeat (feature reports) */
 	int in_len, feat_len;
 	HANDLE th;
@@ -591,6 +592,7 @@ static DWORD WINAPI hid_reader(LPVOID arg)
 		{
 			break;
 		}
+		h->rx_any = now_s();
 		hid_report(i, buf, (int)got);
 	}
 	CloseHandle(ov.hEvent);
@@ -618,6 +620,14 @@ static void hid_scan(void)
 	{
 		/* gave pad reports, then nothing for 2 s: reopen (stale after a Bluetooth disconnect) */
 		if(devs[i].used && !devs[i].dead && pad_dev[i] && now_s() - pad_rx[i] > 2.0)
+		{
+			devs[i].stale = 1;
+			CancelIoEx(devs[i].rd, NULL);
+		}
+		/* no report at all for 3 s: reopen. A Bluetooth controller's device appears as it connects,
+		 * and opened at once (before its HID service is ready) it never delivered a report: the
+		 * helper waited forever while the controller ran on Bluetooth */
+		else if(devs[i].used && !devs[i].dead && devs[i].th && !devs[i].stale && now_s() - devs[i].rx_any > 3.0)
 		{
 			devs[i].stale = 1;
 			CancelIoEx(devs[i].rd, NULL);
@@ -722,6 +732,7 @@ static void hid_scan(void)
 		h->used = 1;
 		strcpy(h->path, path);
 		h->base_len = col ? (int)(col - path) : (int)strlen(path);
+		h->rx_any = now_s();
 		h->rd = rd;
 		h->in_len = caps.InputReportByteLength;
 		h->feat_len = caps.FeatureReportByteLength;
