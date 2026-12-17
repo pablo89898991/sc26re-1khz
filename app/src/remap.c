@@ -1404,27 +1404,82 @@ static void pad_mouse(int side, const struct remap_analog *an, const struct rema
 /* Steam's mouse joystick: the finger's speed is the stick deflection, so a trackpad turns the
  * camera of a game that only reads a stick the way it turns a mouse camera. Full deflection at
  * 60000 pad units/s at 100 %; a trackball keeps it rolling after the finger leaves, slowed by
- * the friction; the minimum output (.anti_dz) gets past the game's own dead zone */
-static float mj_vel[2][2];  /* deflection, -1..1 */
-static float mj_win[2][3];  /* pad units x, y, seconds since the last speed sample */
+ * the friction; the minimum output (.anti_dz) gets past the game's own dead zone.
+ * v51.22: the finger's movement goes into a store that the stick spends, so the stick travel
+ * always adds up to the finger travel: a swipe faster than full deflection keeps the stick at
+ * full for longer instead of losing the rest (before, a fast swipe turned the camera about half
+ * as far as a slow one). The store drains with a 20 ms time constant, which also smooths the
+ * uneven trackpad scans. */
+#define MJ_TAU_S 0.020f
+static float mj_vel[2][2];   /* deflection, -1..1 */
+static float mj_store[2][2]; /* finger movement not yet spent by the stick, pad units */
 static int16_t mj_prev[2][2];
 static bool mj_prev_valid[2];
+
+/* spend the store at the speed it asks for (store / tau), at most full deflection */
+static void mj_spend(int side, float k, float dt)
+{
+	float dx = k * mj_store[side][0] / MJ_TAU_S, dy = k * mj_store[side][1] / MJ_TAU_S;
+	float m = sqrtf(dx * dx + dy * dy);
+
+	if(m > 1.0f)
+	{
+		dx /= m;
+		dy /= m;
+	}
+	if(dt > 0.0f && k > 0.0f)
+	{
+		for(int i = 0; i < 2; ++i)
+		{
+			float d = i ? dy : dx;
+			float spent = d / k * dt;
+
+			/* never past what is left (a long loop step) */
+			if(fabsf(spent) > fabsf(mj_store[side][i]))
+			{
+				spent = mj_store[side][i];
+			}
+			mj_store[side][i] -= spent;
+		}
+	}
+	mj_vel[side][0] = dx;
+	mj_vel[side][1] = dy;
+}
 
 static void pad_mousejoy(int side, const struct remap_analog *an, const struct remap_anx *ax, bool active, int16_t x,
                          int16_t y, float dt, float out[2])
 {
-	float sens = (an->speed ? (float)an->speed : 100.0f) * 0.01f / 60000.0f;
+	float k = (an->speed ? (float)an->speed : 100.0f) * 0.01f / 60000.0f;
 	float sx = ax_scale(ax->scale_x), sy = ax_scale(ax->scale_y);
 
-	if(!active)
+	if(active)
+	{
+		if(mj_prev_valid[side])
+		{
+			mj_store[side][0] += (float)(x - mj_prev[side][0]) * sx;
+			mj_store[side][1] += (float)(y - mj_prev[side][1]) * sy;
+		}
+		mj_prev[side][0] = x;
+		mj_prev[side][1] = y;
+		mj_prev_valid[side] = true;
+		mj_spend(side, k, dt);
+	}
+	else
 	{
 		mj_prev_valid[side] = false;
-		mj_win[side][0] = mj_win[side][1] = mj_win[side][2] = 0.0f;
-		if((an->flags & REMAP_AF_TRACKBALL) && dt > 0.0f)
+		if(!(an->flags & REMAP_AF_TRACKBALL) &&
+		   fabsf(mj_store[side][0]) + fabsf(mj_store[side][1]) >= 1.0f)
 		{
+			/* the finger left: the stick still spends the rest of the swipe */
+			mj_spend(side, k, dt);
+		}
+		else if((an->flags & REMAP_AF_TRACKBALL) && dt > 0.0f)
+		{
+			/* trackball: rolls on from the last deflection instead */
 			float fr = an->dz_out ? (float)an->dz_out * 0.01f : 2.0f;
 			float keep = MAX(0.0f, 1.0f - fr * dt);
 
+			mj_store[side][0] = mj_store[side][1] = 0.0f;
 			mj_vel[side][0] *= keep;
 			mj_vel[side][1] *= keep;
 			if(fabsf(mj_vel[side][0]) + fabsf(mj_vel[side][1]) < 0.02f)
@@ -1434,34 +1489,9 @@ static void pad_mousejoy(int side, const struct remap_analog *an, const struct r
 		}
 		else
 		{
+			mj_store[side][0] = mj_store[side][1] = 0.0f;
 			mj_vel[side][0] = mj_vel[side][1] = 0.0f;
 		}
-	}
-	else
-	{
-		if(mj_prev_valid[side])
-		{
-			mj_win[side][0] += (float)(x - mj_prev[side][0]);
-			mj_win[side][1] += (float)(y - mj_prev[side][1]);
-			mj_win[side][2] += dt;
-			/* the speed over at least 10 ms (trackpad scans come every ~4 ms, the loop runs faster) */
-			if(mj_win[side][2] >= 0.010f)
-			{
-				float vx = mj_win[side][0] / mj_win[side][2] * sens * sx;
-				float vy = mj_win[side][1] / mj_win[side][2] * sens * sy;
-
-				mj_vel[side][0] = 0.3f * mj_vel[side][0] + 0.7f * CLAMP(vx, -1.0f, 1.0f);
-				mj_vel[side][1] = 0.3f * mj_vel[side][1] + 0.7f * CLAMP(vy, -1.0f, 1.0f);
-				mj_win[side][0] = mj_win[side][1] = mj_win[side][2] = 0.0f;
-			}
-		}
-		else
-		{
-			mj_vel[side][0] = mj_vel[side][1] = 0.0f;
-		}
-		mj_prev[side][0] = x;
-		mj_prev[side][1] = y;
-		mj_prev_valid[side] = true;
 	}
 
 	float vx = mj_vel[side][0], vy = mj_vel[side][1], m = sqrtf(vx * vx + vy * vy);

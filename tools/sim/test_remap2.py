@@ -140,6 +140,29 @@ def pad_joystick_other_stick():
     touch(s, 0, 16000, 0); assert s.out["rsx"] > 10000 and s.out["lsx"] == 0, (s.out["lsx"], s.out["rsx"])
 
 @test
+def pad_mouse_joystick_distance_same_fast_or_slow():
+    """v51.22 (a Reddit report): a fast swipe must turn as far as a slow one. The stick's travel
+    (sum of deflection x time) has to match the finger's travel whatever the swipe speed."""
+    def travel(ms_per_step):
+        p = Profile(); p.analog(3, MOUSEJOY, speed=100)
+        s = fresh(p)
+        tot = 0.0
+        x = 20000
+        s.set(rpx=x, rpy=0, RP_TOUCH=1); s.run(40)
+        for i in range(30):                      # 30 x 800 = 24000 units to the left
+            x -= 800
+            s.set(rpx=x)
+            for _ in range(ms_per_step):
+                s.run(1); tot += s.out["rsx"] / 32767.0 / 1000.0
+        for _ in range(1500):                    # finger resting, then the stick spends the rest
+            s.run(1); tot += s.out["rsx"] / 32767.0 / 1000.0
+        return tot * 60000                       # stick travel in pad units (full = 60000 units/s)
+    fast, slow = travel(2), travel(20)
+    assert abs(fast - slow) < 0.03 * abs(slow), (fast, slow)
+    assert abs(abs(slow) - 24000) < 0.05 * 24000, slow
+    return "fast swipe %.0f, slow swipe %.0f pad units (finger 24000)" % (fast, slow)
+
+@test
 def led_per_profile():
     p = Profile(); p.b[40:43] = bytes([255, 0, 0])
     s = fresh(p)

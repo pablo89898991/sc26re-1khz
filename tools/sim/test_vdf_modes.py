@@ -129,8 +129,9 @@ def mouse_joystick_on_a_trackpad_is_finger_speed():
         xs = []
         for k in range(30): touch(s, i - 2, 30000 - k * 1500, 0, 4); xs.append(s.lib.sim_xbox_stick(side, 0))
         assert min(xs[5:]) < -15000, ("moving left: stick left", xs)
-        touch(s, i - 2, -15000, 0, 60)
-        assert abs(s.lib.sim_xbox_stick(side, 0)) < 2000, "stopped: centred again"
+        # v51.22: a fast swipe is not cut short; the stick spends the rest of it, then centres
+        touch(s, i - 2, -15000, 0, 2000)
+        assert abs(s.lib.sim_xbox_stick(side, 0)) < 2000, "stopped: centred again once the swipe is spent"
         lift(s, i - 2, 40)
         # Steam pad output (no Xbox pad)
         s = Sim(); s.transport(2); s.use(p, 0); s.run(10)

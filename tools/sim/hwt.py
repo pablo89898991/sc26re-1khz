@@ -979,11 +979,14 @@ def _():
 @case("pad_mouse_joystick", "RP mouse joystick: the finger's speed is the right stick, resting = centred (v51 test 62)", snap=True)
 def _():
     p = Profile(); p.analog(3, MOUSEJOY, speed=100)
-    st = [N(50), pad(1, 20000, 0, 40)] + [pad(1, 20000 - i * 1200, 0, 5) for i in range(1, 21)] + [pad(1, -4000, 0, 80), N(80)]
+    # 24000 units in 100 ms is 4x full deflection: the stick stays at full until the swipe is spent
+    # (v51.22: stick travel = finger travel, so a fast swipe turns as far as a slow one)
+    st = [N(50), pad(1, 20000, 0, 40)] + [pad(1, 20000 - i * 1200, 0, 5) for i in range(1, 21)] + [pad(1, -4000, 0, 150), pad(1, -4000, 0, 450), N(80)]
     def o(l, P):
         need(abs(l[1]["rsx"]) < 3000, "finger resting: centred (rsx %d)" % l[1]["rsx"], P)
         need(min(e["rsx"] for e in l[5:22]) < -10000, "finger moving left: stick left (min rsx %d)" % min(e["rsx"] for e in l[5:22]), P)
-        need(abs(l[-2]["rsx"]) < 3000, "finger stopped: centred again (rsx %d)" % l[-2]["rsx"], P)
+        need(l[22]["rsx"] < -20000, "finger stopped 150 ms after a fast swipe: the stick still spends it (rsx %d)" % l[22]["rsx"], P)
+        need(abs(l[-2]["rsx"]) < 3000, "swipe spent: centred again (rsx %d)" % l[-2]["rsx"], P)
     return p, st, o
 
 @case("pad_xstick", "RP to the Xbox right stick (Steam pad stick without the Xbox output)", snap=True)

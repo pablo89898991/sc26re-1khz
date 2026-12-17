@@ -48,8 +48,6 @@ LOG_MODULE_REGISTER(olympus);
 #define OLYMPUS_GRIP_THRESHOLD_PER_PERCENT 9
 #define OLYMPUS_GRIP_TOUCH_PERCENT CONFIG_IBEX_GRIP_TOUCH_PERCENT
 #define OLYMPUS_GRIP_RELEASE_PERCENT 80
-#define OLYMPUS_GRIP_NO_SOURCE_SCALE_NUMERATOR 3
-#define OLYMPUS_GRIP_NO_SOURCE_SCALE_DENOMINATOR 2
 #define OLYMPUS_DESCRIPTOR_ADDRESS 0x20
 #define OLYMPUS_VENDOR_ID 0x0488
 #define OLYMPUS_PRODUCT_ID_A 0xd0c1
@@ -725,35 +723,36 @@ static int32_t grip_release_threshold(int32_t touch_threshold)
 	return (touch_threshold * percent) / 100;
 }
 
-static bool external_source_present(void)
-{
-	if(transport_usb_attached() || puck_interface_active())
-	{
-		return true;
-	}
+/*
+ * v51.22: on battery Valve's driver (0x3d1e8) scales the readings up, as they come out lower
+ * without a charger's ground: trackpad electrodes x1.25, pad click x1.2, grip x1.5 (float,
+ * truncated). On a charger or cable (its BC1.2 detection found a port type) it leaves them.
+ * This firmware used to scale only the grips (x3/2, and the Puck counted as a cable), so the
+ * trackpads were less sensitive than stock over the Puck and Bluetooth.
+ */
+static bool olympus_on_battery;
 
+static bool olympus_charger_detected(void)
+{
 #if CONFIG_IBEX_BATTERY
 	struct controller_battery_report report;
 
-	if(battery_get_status(&report) == 0 && report.charger_type != 0)
+	if(battery_get_status(&report) == 0)
 	{
-		return true;
+		return report.charger_type != 0;
 	}
 #endif
+	return transport_usb_attached();
+}
 
-	return false;
+static int32_t ofw_battery_scale(int32_t v, float k)
+{
+	return olympus_on_battery ? (int32_t)((float)v * k) : v;
 }
 
 static int16_t grip_raw_for_source_state(int16_t raw)
 {
-	if(external_source_present())
-	{
-		return raw;
-	}
-
-	return CLAMP(((int32_t)raw * OLYMPUS_GRIP_NO_SOURCE_SCALE_NUMERATOR) /
-	                 OLYMPUS_GRIP_NO_SOURCE_SCALE_DENOMINATOR,
-	             INT16_MIN, INT16_MAX);
+	return (int16_t)ofw_battery_scale(raw, 1.5f);
 }
 
 /*
@@ -1313,6 +1312,7 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	float normalized_y;
 	bool pressure_click_enabled;
 
+	raw_click = (int16_t)ofw_battery_scale(raw_click, 1.2f);
 	noise_threshold =
 	    scaled_setting_or_default(IBEX_SETTING_TRACKPAD_NOISE_THRESHOLD, OLYMPUS_NOISE_THRESHOLD);
 	touch_threshold =
@@ -1338,8 +1338,8 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 
 		for(int i = 0; i < 8; ++i)
 		{
-			xs[i] = x_samples[7 - i];
-			ys[i] = y_samples[7 - i];
+			xs[i] = ofw_battery_scale(x_samples[7 - i], 1.25f);
+			ys[i] = ofw_battery_scale(y_samples[7 - i], 1.25f);
 		}
 		state->core.thr_on = (int16_t)touch_threshold;
 		state->core.thr_off = (int16_t)release_threshold;
@@ -1490,6 +1490,7 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 	{
 		values[i] = sys_get_le16(&payload[i * sizeof(int16_t)]);
 	}
+	olympus_on_battery = !olympus_charger_detected();
 
 	/*
 	 * Stock Olympus routes the two grip-sense scalar results between the
