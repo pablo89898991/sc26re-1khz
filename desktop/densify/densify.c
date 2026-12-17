@@ -544,6 +544,7 @@ struct hdev
 {
 	int used, dead, stale;
 	char path[512];
+	int base_len;         /* path length before "&col": collections of one device share it */
 	HANDLE rd, fe;        /* reading (overlapped) and the heartbeat (feature reports) */
 	int in_len, feat_len;
 	HANDLE th;
@@ -622,8 +623,11 @@ static void hid_scan(void)
 	{
 		if(devs[i].used && devs[i].dead)
 		{
-			WaitForSingleObject(devs[i].th, 200);
-			CloseHandle(devs[i].th);
+			if(devs[i].th)
+			{
+				WaitForSingleObject(devs[i].th, 200);
+				CloseHandle(devs[i].th);
+			}
 			CloseHandle(devs[i].rd);
 			if(devs[i].fe != INVALID_HANDLE_VALUE)
 			{
@@ -689,25 +693,38 @@ static void hid_scan(void)
 		int ok = HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS;
 
 		HidD_FreePreparsedData(pp);
-		/* only the vendor interfaces with the pad report (Windows keeps mice and keyboards to itself) */
-		if(!ok || caps.InputReportByteLength < 40 || caps.InputReportByteLength > sizeof(((uint8_t[128]){0})))
+		/* the vendor collections with the pad report, and those with the settings report (feature
+		 * report 1): over Bluetooth Windows splits the controller into collections and the settings
+		 * report is not in the one with the pad report (the heartbeat had nowhere to go) */
+		int reads = ok && caps.InputReportByteLength >= 40 && caps.InputReportByteLength <= 128;
+
+		if(!ok || (!reads && caps.FeatureReportByteLength < 64))
 		{
 			CloseHandle(rd);
 			continue;
 		}
-		HidD_SetNumInputBuffers(rd, 512); /* room for bursts: nothing dropped while busy */
+		if(reads)
+		{
+			HidD_SetNumInputBuffers(rd, 512); /* room for bursts: nothing dropped while busy */
+		}
 		struct hdev *h = &devs[slot];
+		const char *col = strstr(path, "&col");
 
+		if(!col)
+		{
+			col = strstr(path, "&COL");
+		}
 		memset(h, 0, sizeof(*h));
 		h->used = 1;
 		strcpy(h->path, path);
+		h->base_len = col ? (int)(col - path) : (int)strlen(path);
 		h->rd = rd;
 		h->in_len = caps.InputReportByteLength;
 		h->feat_len = caps.FeatureReportByteLength;
 		h->fe = h->feat_len >= 64 ? CreateFileA(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 		                                         NULL, OPEN_EXISTING, 0, NULL)
 		                          : INVALID_HANDLE_VALUE;
-		h->th = CreateThread(NULL, 0, hid_reader, (LPVOID)(intptr_t)slot, 0, NULL);
+		h->th = reads ? CreateThread(NULL, 0, hid_reader, (LPVOID)(intptr_t)slot, 0, NULL) : NULL;
 	}
 	LeaveCriticalSection(&dlk);
 	SetupDiDestroyDeviceInfoList(set);
@@ -742,15 +759,43 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 		{
 			struct hdev *h = &devs[i];
 
-			if(!h->used || h->dead || !pad_dev[i] || now_s() - pad_rx[i] > 0.5 || h->fe == INVALID_HANDLE_VALUE ||
-			   h->feat_len > (int)sizeof(buf))
+			if(!h->used || h->dead || !pad_dev[i] || now_s() - pad_rx[i] > 0.5)
 			{
 				continue;
 			}
-			memset(buf, 0, sizeof(buf));
-			buf[0] = 1;
-			memcpy(&buf[1], cmd, 63);
-			(void)HidD_SetFeature(h->fe, buf, (ULONG)h->feat_len);
+			/* to the pad collection itself if it has the settings report, otherwise to the
+			 * collections of the same device that have it; the first one that takes it */
+			for(int pass = 0; pass < 2; ++pass)
+			{
+				int sent = 0;
+
+				for(int j = 0; j < MAX_DEV && !sent; ++j)
+				{
+					struct hdev *g = &devs[j];
+
+					if((pass == 0) != (j == i) || !g->used || g->dead || g->fe == INVALID_HANDLE_VALUE ||
+					   g->feat_len < 64 || g->feat_len > (int)sizeof(buf) || g->base_len != h->base_len ||
+					   _strnicmp(g->path, h->path, (size_t)h->base_len) != 0)
+					{
+						continue;
+					}
+					memset(buf, 0, sizeof(buf));
+					buf[0] = 1;
+					memcpy(&buf[1], cmd, 63);
+					if(HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len))
+					{
+						sent = 1;
+					}
+					else if(!g->th)
+					{
+						g->dead = 1; /* a settings-only collection left over from a lost link: reopen */
+					}
+				}
+				if(sent)
+				{
+					break;
+				}
+			}
 		}
 		LeaveCriticalSection(&dlk);
 		Sleep(100);
