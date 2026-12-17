@@ -135,6 +135,7 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 	[SC26RE_CFG_TRIG_STOCK] = { "trig_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_STOUCH_STOCK] = { "stouch_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_PCLICK_STOCK] = { "pclick_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_RATE_STOCK] = { "rate_stock", 0, 0, 1, NO_REGISTRY, 1 },
 };
 
 static int16_t values[SC26RE_CFG_COUNT];

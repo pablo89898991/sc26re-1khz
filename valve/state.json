@@ -1,7 +1,7 @@
 {
   "_comment": "controller_baseline = last Valve controller firmware whose changes are ported into sc26re. Bump it (and _unix) after porting a new version. *_seen = versions already reported/released.",
-  "controller_baseline": "6AF5F23B",
-  "controller_baseline_unix": 1794503227,
+  "controller_baseline": "6B19C043",
+  "controller_baseline_unix": 1796849731,
   "controller_seen": [
     "691BB5B3",
     "6925D603",
@@ -36,7 +36,9 @@
     "6AC686B3",
     "6ACFF323",
     "6ADFB8D0",
-    "6AE90BC5"
+    "6AE90BC5",
+    "6AF5F23B",
+    "6B19C043"
   ],
   "puck_baseline_unix": 1791395483,
   "puck_seen": [

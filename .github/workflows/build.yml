@@ -53,12 +53,12 @@ jobs:
         run: |
           # Stock trackpads must give exactly what Valve's firmware gives (tools/ofw_emu)
           python3 -m pip install --quiet unicorn pyelftools
-          curl -fsSL -o /tmp/IBEX_FW_6AE90BC5.fw https://opensteamcontroller.github.io/IbexFirmware/Controller/IBEX_FW_6AE90BC5.fw
-          python3 tools/ofw_emu/pos_test.py /tmp/IBEX_FW_6AE90BC5.fw zephyr/build-app-ibex/zephyr/zephyr.elf
-          (cd tools/ofw_emu && python3 core_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
-          (cd tools/ofw_emu && python3 prs_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
-          (cd tools/ofw_emu && python3 analog_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
-          (cd tools/ofw_emu && python3 imu_test.py /tmp/IBEX_FW_6AE90BC5.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          curl -fsSL -o /tmp/IBEX_FW_6B19C043.fw https://raw.githubusercontent.com/OpenSteamController/Ibex-Firmware/main/Controller/IBEX_FW_6B19C043.fw
+          python3 tools/ofw_emu/pos_test.py /tmp/IBEX_FW_6B19C043.fw zephyr/build-app-ibex/zephyr/zephyr.elf
+          (cd tools/ofw_emu && python3 core_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          (cd tools/ofw_emu && python3 prs_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          (cd tools/ofw_emu && python3 analog_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          (cd tools/ofw_emu && python3 imu_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
 
       - name: Build test variant (diagnostic counters in the settings paths)
         run: |

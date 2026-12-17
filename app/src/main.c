@@ -1000,8 +1000,10 @@ int main(void)
 			 * more: 223 reports/s at 250, 411 at 500 (firmware test, v51 test 60).
 			 */
 			static uint32_t next_due_us;
-			/* stock IMU mode: 250 reports/s, as the IMU delivers */
-			int16_t rate = imu_stock_mode() ? 250 : sc26re_cfg_get(SC26RE_CFG_REPORT_RATE);
+			/* stock IMU mode or Stock report rate: 250 reports/s, as Valve's firmware (its IMU
+			 * runs at 250 Hz; ~248 reports/s measured over USB) */
+			int16_t rate = (imu_stock_mode() || sc26re_cfg_get(SC26RE_CFG_RATE_STOCK) == 1)
+			                   ? 250 : sc26re_cfg_get(SC26RE_CFG_REPORT_RATE);
 			uint32_t now_us = (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks());
 
 			if(rate > 0 && rate < 1000)

@@ -93,7 +93,7 @@ jobs:
           fi
           git switch -q master
           { echo "$PRLINE"; echo; cat "$BODY.cut"; } > "$BODY.final"
-          gh issue create --title "Valve controller firmware ${VER}" --label valve-update --body-file "$BODY.final"
+          gh issue create --title "Valve controller firmware ${VER}" --label valve-update --body-file "$BODY.final" || { echo "issues are off in this repository: the report goes to the run summary"; cat "$BODY.final" >> "$GITHUB_STEP_SUMMARY"; }
 
       - name: Patched stock release (new Valve firmware or new patcher revision)
         env:
