@@ -351,6 +351,7 @@ static __attribute__((unused)) int active(void)
 
 static void hid_summary(int *open_n, int *pad_n, int *act, long *marked);
 static volatile long hb_ok, hb_fail; /* heartbeats sent / failed */
+static void hid_dump(void);
 static void stats(double *last_st)
 {
 	if(now_s() - *last_st >= 1.0)
@@ -367,6 +368,7 @@ static void stats(double *last_st)
 
 		hb_ok = hb_fail = 0;
 		printf("st %ld %ld %ld %d %d %d %ld %ld %ld\n", n_reports, n_moves, n_ticks, on, pn, act, mk, hok, hfail);
+		hid_dump();
 		n_reports = n_moves = n_ticks = 0;
 		UNLOCK();
 		fflush(stdout);
@@ -499,23 +501,34 @@ static volatile uint8_t pad_dev[MAX_DEV];
  * it can block for seconds, holding up the one to the Puck) and is reopened after 2 s */
 static volatile double pad_rx[MAX_DEV];
 static volatile long hid_reports, hid_marked_all;
+/* per device, for the diagnostics file: reports a second (any / pad / marked), the last report ID
+ * and length, the last heartbeat (1 sent, -error) */
+static volatile long dv_rx[MAX_DEV], dv_pad[MAX_DEV], dv_mk[MAX_DEV];
+static volatile int dv_id[MAX_DEV], dv_len[MAX_DEV], dv_az[MAX_DEV];
+static volatile long dv_hb[MAX_DEV];
 
 /* one input report (with its ID first) from device i */
 static void hid_report(int i, const uint8_t *r, int n)
 {
+	dv_rx[i]++;
+	dv_id[i] = n > 0 ? r[0] : -1;
+	dv_len[i] = n;
 	if(n < 40 || (r[0] != 0x42 && r[0] != 0x45))
 	{
 		return;
 	}
+	dv_pad[i]++;
 	pad_dev[i] = 1;
 	pad_rx[i] = now_s();
 	const uint8_t *d = r + 1;
 	int16_t az = (int16_t)(d[37] | d[38] << 8);
 
+	dv_az[i] = az;
 	if(az == MARK)
 	{
 		static double last_mark;
 
+		dv_mk[i]++;
 		hid_marked_all++;
 		double t = now_s();
 
@@ -809,6 +822,7 @@ static DWORD WINAPI hid_thread(LPVOID arg)
 						                    NULL, OPEN_EXISTING, 0, NULL);
 						ok = g->fe != INVALID_HANDLE_VALUE && HidD_SetFeature(g->fe, buf, (ULONG)g->feat_len);
 					}
+					dv_hb[j] = ok ? 1 : -(long)GetLastError();
 					if(ok)
 					{
 						hb_ok++;
@@ -1021,6 +1035,37 @@ static void hid_start(void)
 
 	pthread_create(&t, NULL, hid_thread, NULL);
 	pthread_setschedparam(t, SCHED_FIFO, &sp); /* only if allowed */
+}
+#endif
+
+#ifdef _WIN32
+static void hid_dump(void)
+{
+	for(int i = 0; i < MAX_DEV; ++i)
+	{
+		if(devs[i].used)
+		{
+			printf("dv %d rd%d dead%d stale%d in%d fe%d/%d base%d rx%ld pad%ld mk%ld id%02x len%d az%04x hb%ld %s\n", i,
+			       devs[i].th != NULL, devs[i].dead, devs[i].stale, devs[i].in_len, devs[i].feat_len,
+			       devs[i].fe != INVALID_HANDLE_VALUE, devs[i].base_len, dv_rx[i], dv_pad[i], dv_mk[i],
+			       dv_id[i] & 0xff, dv_len[i], dv_az[i] & 0xffff, dv_hb[i], devs[i].path);
+		}
+		dv_rx[i] = dv_pad[i] = dv_mk[i] = 0;
+		dv_hb[i] = 0;
+	}
+}
+#else
+static void hid_dump(void)
+{
+	for(int i = 0; i < MAX_DEV; ++i)
+	{
+		if(devs[i].used)
+		{
+			printf("dv %d rx%ld pad%ld mk%ld id%02x len%d az%04x %s\n", i, dv_rx[i], dv_pad[i], dv_mk[i], dv_id[i] & 0xff,
+			       dv_len[i], dv_az[i] & 0xffff, devs[i].name);
+		}
+		dv_rx[i] = dv_pad[i] = dv_mk[i] = 0;
+	}
 }
 #endif
 

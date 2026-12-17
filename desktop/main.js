@@ -365,11 +365,23 @@ function densifyStart() {
   densifyIn.on("error", () => {});
   densifyIn.write(`R ${conf.densifyHz}\n`);
   let buf = "";
+  /* diagnostics: every second the helper's devices, in Downloads/sc26re-densify-diag.txt (new each
+   * start, at most 2 MB) */
+  const diagFile = path.join(app.getPath("downloads"), "sc26re-densify-diag.txt");
+  let diagBlock = [], diagSize = 0;
+  try { fs.writeFileSync(diagFile, `SC26RE densify diagnostics ${new Date().toISOString()} ${conf.densifyHz} Hz\n`); } catch (e) {}
+  const diagWrite = st => {
+    const text = `${new Date().toISOString()} ${st}\n${diagBlock.join("\n")}\n`; diagBlock = [];
+    if (diagSize > 2e6) return; diagSize += text.length;
+    try { fs.appendFileSync(diagFile, text); } catch (e) {}
+  };
   densifyProc.stdout.on("data", d => {
     buf += d.toString();
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line.startsWith("dv ")) { diagBlock.push(line); continue; }
+      if (line.startsWith("st ")) diagWrite(line);
       if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk, dHo, dHf] = line.split(" "); const now = Date.now(); densifyDiag = dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk} h${dHo}/${dHf}]` : "";
         densifyPeak = densifyPeak.filter(x => now - x.t < 15000); densifyPeak.push({ t: now, m: +m });
         densifyStat = { r: +r, m: +m, k: +k || 0, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
