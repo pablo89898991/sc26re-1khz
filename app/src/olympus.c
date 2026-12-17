@@ -153,6 +153,228 @@ static float one_euro_step(struct one_euro_filter *f, float value, float rate_hz
 	return f->x;
 }
 
+/*
+ * Valve's trackpad position step (OFW 6AE90BC5 0x1c0b0 and what it calls), ported operation for
+ * operation so the float results match bit for bit (checked against the stock binary in an ARM
+ * emulator, tools/ofw_emu): normalised position -> +-16383, the One Euro filter (setting 65),
+ * the trackball rotation (settings 24 and 2, opposite ways on the two pads), x2, the touch
+ * stabiliser (setting 80 = 2), y inverted.
+ */
+struct ofw_lowpass
+{
+	float y;
+	float prev;
+	bool primed;
+};
+
+struct ofw_euro
+{
+	float rate;
+	float min_cutoff;
+	float beta;
+	float d_cutoff;
+	struct ofw_lowpass x;
+	struct ofw_lowpass dx;
+	float cutoff;
+	float a_d;
+};
+
+/* 0x45232: holds the position after a touch until the finger has moved, then eases back */
+struct ofw_stab
+{
+	int8_t mode;   /* 0 none, 1 holding, 2 following */
+	uint8_t last;  /* the flags of the previous step (bit 0 = touched) */
+	int32_t x0;    /* the position given out last */
+	int32_t y0;
+	int32_t px;    /* the raw position of the previous step */
+	int32_t py;
+};
+
+#define OFW_STAB_MOVE 4369 /* stock config 0x5e4d7: leave the hold after this distance */
+#define OFW_STAB_SPEED 0   /* ... and ease back while the finger moves faster than this */
+
+static float ofw_alpha(float cutoff, float rate)
+{
+	float tau = 1.0f / (cutoff * 6.2831855f);
+	float te = 1.0f / rate;
+
+	return 1.0f / (tau / te + 1.0f);
+}
+
+static float ofw_lowpass_step(struct ofw_lowpass *f, float v, float a)
+{
+	if(!f->primed)
+	{
+		f->primed = true;
+		f->y = v;
+	}
+	f->prev = v;
+	f->y = fmaf(v, a, (1.0f - a) * f->y);
+	return f->y;
+}
+
+static void ofw_euro_reset(struct ofw_euro *f)
+{
+	*f = (struct ofw_euro){ .rate = 250.0f, .min_cutoff = 0.001f, .beta = 0.1f, .d_cutoff = 1.2f };
+	f->a_d = ofw_alpha(f->d_cutoff, f->rate);
+}
+
+static float ofw_euro_step(struct ofw_euro *f, float v)
+{
+	float d = f->x.primed ? (v - f->x.prev) * f->rate : 0.0f;
+	float c;
+
+	d = ofw_lowpass_step(&f->dx, d, f->a_d);
+	c = fmaf(f->beta, fabsf(d), f->min_cutoff);
+	if(f->cutoff > c)
+	{
+		float decayed = f->cutoff * 0.99f;
+
+		if(decayed >= c)
+		{
+			c = decayed;
+		}
+	}
+	f->cutoff = c;
+	return ofw_lowpass_step(&f->x, v, ofw_alpha(c, f->rate));
+}
+
+/* 0x45080: |(dx, dy)| without a square root, in the same units */
+static uint32_t ofw_distance(int32_t a, int32_t b)
+{
+	uint32_t hi, lo, r;
+
+	a = a < 0 ? -a : a;
+	b = b < 0 ? -b : b;
+	if(b > a)
+	{
+		lo = (uint32_t)a;
+		hi = (uint32_t)b;
+	}
+	else
+	{
+		lo = (uint32_t)b;
+		hi = (uint32_t)a;
+	}
+	r = 1007U * hi + 441U * lo;
+	if(hi < (lo << 4))
+	{
+		r -= 40U * hi;
+	}
+	return (r + 512U) >> 10;
+}
+
+/* 0x450b8: follow the finger's movement from the last output, easing 1/8 of the gap per step */
+static void ofw_stab_follow(struct ofw_stab *s, int32_t x, int32_t y, int32_t *ox, int32_t *oy)
+{
+	int32_t dx = x - s->px;
+	int32_t dy = y - s->py;
+	int32_t fx = s->x0 + dx;
+	int32_t fy = s->y0 + dy;
+
+	if(ofw_distance(dx, dy) > OFW_STAB_SPEED)
+	{
+		if(fx != x)
+		{
+			int32_t t = (x - fx) >> 3;
+
+			fx += fx < x ? t + 1 : t - 1;
+		}
+		if(fy != y)
+		{
+			int32_t t = (y - fy) >> 3;
+
+			fy += fy < y ? t + 1 : t - 1;
+		}
+	}
+	*ox = fx;
+	*oy = fy;
+}
+
+/* 0x4512c for a touched pad (the only way the stock step calls it) */
+static void ofw_stab_step(struct ofw_stab *s, int32_t *x, int32_t *y)
+{
+	const int32_t rx = *x, ry = *y;
+
+	if(!(s->last & 1U))
+	{
+		s->mode = 1; /* touch-down: hold here */
+	}
+	else if(s->mode == 1)
+	{
+		if(ofw_distance(rx - s->x0, ry - s->y0) > OFW_STAB_MOVE)
+		{
+			s->mode = 2;
+			ofw_stab_follow(s, rx, ry, x, y);
+		}
+		else
+		{
+			*x = s->x0;
+			*y = s->y0;
+		}
+	}
+	else if(s->mode == 2)
+	{
+		ofw_stab_follow(s, rx, ry, x, y);
+	}
+	else
+	{
+		return;
+	}
+	s->last = 1U;
+	s->x0 = *x;
+	s->y0 = *y;
+	s->px = rx;
+	s->py = ry;
+}
+
+/* sin, cos x 8192 per degree for 0..4 and per 5 degrees for 0..355: the stock tables 0x56da0 and
+ * 0x56db4, as they are (rounded their own way, so not computed here) */
+static const int16_t ofw_trig1[5][2] = { {0, 8192}, {142, 8190}, {285, 8187}, {428, 8180}, {571, 8172} };
+static const int16_t ofw_trig5[72][2] = {
+	{0, 8192}, {713, 8160}, {1422, 8067}, {2120, 7912}, {2801, 7697}, {3462, 7424}, {4095, 7094}, {4698, 6710}, {5265, 6275}, {5792, 5792}, {6275, 5265}, {6710, 4698}, {7094, 4096}, {7424, 3462}, {7697, 2801}, {7912, 2120}, {8067, 1422}, {8160, 713}, {8191, 0}, {8160, -713}, {8067, -1422}, {7912, -2120}, {7697, -2801}, {7424, -3462}, {7094, -4095}, {6710, -4698}, {6275, -5265}, {5792, -5792}, {5265, -6275}, {4698, -6710}, {4096, -7094}, {3462, -7424}, {2801, -7697}, {2120, -7912}, {1422, -8067}, {713, -8160}, {0, -8191}, {-713, -8160}, {-1422, -8067}, {-2120, -7912}, {-2801, -7697}, {-3462, -7424}, {-4095, -7094}, {-4698, -6710}, {-5265, -6275}, {-5792, -5792}, {-6275, -5265}, {-6710, -4698}, {-7094, -4096}, {-7424, -3462}, {-7697, -2801}, {-7912, -2120}, {-8067, -1422}, {-8160, -713}, {-8191, 0}, {-8160, 713}, {-8067, 1422}, {-7912, 2120}, {-7697, 2801}, {-7424, 3462}, {-7094, 4095}, {-6710, 4698}, {-6275, 5265}, {-5792, 5792}, {-5265, 6275}, {-4698, 6710}, {-4096, 7094}, {-3462, 7424}, {-2801, 7697}, {-2120, 7912}, {-1422, 8067}, {-713, 8160} };
+
+/* 0x3c3c0 */
+static void ofw_rotate(int32_t *x, int32_t *y, int32_t angle)
+{
+	int32_t s, c, nx, ny;
+
+	if(angle < 0)
+	{
+		angle += 360;
+	}
+	if((uint32_t)(angle - 5) <= 350U)
+	{
+		s = ofw_trig5[angle / 5][0];
+		c = ofw_trig5[angle / 5][1];
+	}
+	else if(angle <= 4)
+	{
+		s = ofw_trig1[angle][0];
+		c = ofw_trig1[angle][1];
+	}
+	else
+	{
+		s = -ofw_trig1[360 - angle][0];
+		c = ofw_trig1[360 - angle][1];
+	}
+	nx = s * *y + c * *x;
+	ny = c * *y - s * *x;
+	*x = (nx < 0 ? nx + 8191 : nx) >> 13;
+	*y = (ny < 0 ? ny + 8191 : ny) >> 13;
+}
+
+struct olympus_steam_pad
+{
+	bool filter;     /* setting 65 */
+	bool rotate;     /* setting 24 */
+	int16_t angle;   /* setting 2, degrees */
+	bool stabilise;  /* setting 80 == 2 */
+	bool stock;      /* Stock trackpads: Valve's filter at its fixed 250/s */
+	int16_t strength; /* this firmware's smoothing 1..10 (5 = Valve's) */
+	float rate_hz;   /* this firmware's filter: the measured frame rate */
+};
+
 struct olympus_pad_state
 {
 	bool touched;
@@ -175,6 +397,9 @@ struct olympus_pad_state
 	struct one_euro_filter euro_x;
 	struct one_euro_filter euro_y;
 	uint32_t euro_last_cycles;
+	struct ofw_euro ofw_x;
+	struct ofw_euro ofw_y;
+	struct ofw_stab stab;
 	int32_t filtered_touch_pressure;
 	int16_t filtered_pressure;
 };
@@ -811,16 +1036,6 @@ static void apply_axis_calibration(bool right, float *normalized_x, float *norma
 	*normalized_y = (*normalized_y - cal->y_offset) / cal->y_scale;
 }
 
-static int16_t normalized_to_axis(float normalized)
-{
-	return CLAMP((int32_t)((normalized - 0.5f) * 65532.0f), INT16_MIN, INT16_MAX);
-}
-
-static int16_t invert_axis(int16_t axis)
-{
-	return axis == INT16_MIN ? INT16_MAX : -axis;
-}
-
 static uint16_t scale_pad_pressure(bool right, float normalized)
 {
 	float low;
@@ -941,6 +1156,99 @@ void olympus_pressure_cal_state(uint8_t out[10])
 	sys_put_le16((uint16_t)CLAMP(prs_last_min[1], INT16_MIN, INT16_MAX), &out[8]);
 }
 
+/* what Steam (and this firmware's settings) ask of the position step, read once per frame */
+static struct olympus_steam_pad olympus_steam_pad_settings(struct olympus_pad_state *state)
+{
+	struct olympus_steam_pad sp = { 0 };
+	int16_t smoothing;
+	uint32_t now = k_cycle_get_32();
+
+	sp.stock = sc26re_cfg_get(SC26RE_CFG_TP_STOCK) == 1;
+	smoothing = sp.stock ? SC26RE_CFG_AUTO : sc26re_cfg_get(SC26RE_CFG_TP_SMOOTHING);
+	sp.filter = smoothing == SC26RE_CFG_AUTO ?
+	                registry_setting_or_default(SETTING_TRACKPAD_FILT_CTRL, 1) != 0 :
+	                smoothing > 0;
+	sp.strength = smoothing == SC26RE_CFG_AUTO ? 5 : smoothing;
+	sp.rotate = registry_setting_or_default(SETTING_SMOOTH_ABSOLUTE_MOUSE, 0) != 0;
+	sp.angle = registry_setting_or_default(SETTING_TRACKBALL_ROTATION_ANGLE, 0);
+	sp.stabilise = registry_setting_or_default(SETTING_STABILIZER_ENABLED, 0) == 2;
+	sp.rate_hz = OLYMPUS_EURO_DEFAULT_RATE_HZ;
+	if(state->euro_x.primed)
+	{
+		uint32_t us = k_cyc_to_us_floor32(now - state->euro_last_cycles);
+
+		if(us >= 200U && us <= 20000U)
+		{
+			sp.rate_hz = 1000000.0f / (float)us;
+		}
+	}
+	state->euro_last_cycles = now;
+	return sp;
+}
+
+/*
+ * The position step (stock 0x1c0b0): normalised 0..1 -> report units. Stock trackpads: exactly
+ * Valve's. Otherwise only the filter differs: this firmware's (strength, measured frame rate).
+ * Not inlined so the emulator test (tools/ofw_emu) can call it next to Valve's.
+ */
+__attribute__((noinline, used)) void olympus_pad_position(struct olympus_pad_state *state, bool right,
+                                                          bool touched, float nx, float ny,
+                                                          const struct olympus_steam_pad *sp,
+                                                          int16_t *xo, int16_t *yo)
+{
+	int32_t x, y;
+	float fx, fy;
+
+	if(!touched)
+	{
+		*xo = 0;
+		*yo = 0;
+		ofw_euro_reset(&state->ofw_x);
+		ofw_euro_reset(&state->ofw_y);
+		state->euro_x.primed = false;
+		state->euro_y.primed = false;
+		state->stab = (struct ofw_stab){ 0 };
+		return;
+	}
+	if(state->ofw_x.rate == 0.0f)
+	{
+		ofw_euro_reset(&state->ofw_x);
+		ofw_euro_reset(&state->ofw_y);
+	}
+	fx = nx - 0.5f;
+	fx = fx + fx;
+	fy = ny - 0.5f;
+	fy = fy + fy;
+	x = CLAMP((int32_t)(fx * 16383.0f), -16383, 16383);
+	y = CLAMP((int32_t)(fy * 16383.0f), -16383, 16383);
+	if(sp->filter)
+	{
+		if(sp->stock)
+		{
+			x = (int32_t)ofw_euro_step(&state->ofw_x, (float)x);
+			y = (int32_t)ofw_euro_step(&state->ofw_y, (float)y);
+		}
+		else
+		{
+			euro_apply_strength(sp->strength);
+			x = (int32_t)one_euro_step(&state->euro_x, (float)x, sp->rate_hz);
+			y = (int32_t)one_euro_step(&state->euro_y, (float)y, sp->rate_hz);
+		}
+	}
+	if(sp->rotate && sp->angle != 0)
+	{
+		ofw_rotate(&x, &y, right ? sp->angle : -sp->angle);
+	}
+	x = CLAMP(x * 2, -32767, 32767);
+	y = CLAMP(y * 2, -32767, 32767);
+	if(sp->stabilise)
+	{
+		ofw_stab_step(&state->stab, &x, &y);
+	}
+	*xo = (int16_t)x;
+	*yo = (int16_t)-y;
+}
+
 static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples,
                        const int16_t *y_samples, int16_t raw_pressure, int16_t raw_click,
                        int16_t raw_grip, bool right, int16_t *x, int16_t *y, uint16_t *pressure,
@@ -1031,43 +1339,9 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 		state->filtered_y = normalized_y;
 	}
 
-	*x = normalized_to_axis(normalized_x);
-	*y = invert_axis(normalized_to_axis(normalized_y));
+	struct olympus_steam_pad sp = olympus_steam_pad_settings(state);
 
-	/* stock trackpads: Steam's smoothing, the filter at the stock 250/s */
-	const bool tp_stock = sc26re_cfg_get(SC26RE_CFG_TP_STOCK) == 1;
-	int16_t smoothing = tp_stock ? SC26RE_CFG_AUTO : sc26re_cfg_get(SC26RE_CFG_TP_SMOOTHING);
-	bool euro_on = smoothing == SC26RE_CFG_AUTO ?
-	                   registry_setting_or_default(SETTING_TRACKPAD_FILT_CTRL, 1) != 0 :
-	                   smoothing > 0;
-
-	euro_apply_strength(smoothing == SC26RE_CFG_AUTO ? 5 : smoothing);
-	if(state->touched && euro_on)
-	{
-		uint32_t now = k_cycle_get_32();
-		float rate_hz = OLYMPUS_EURO_DEFAULT_RATE_HZ;
-
-		if(state->euro_x.primed && !tp_stock)
-		{
-			uint32_t us = k_cyc_to_us_floor32(now - state->euro_last_cycles);
-
-			if(us >= 200U && us <= 20000U)
-			{
-				rate_hz = 1000000.0f / (float)us;
-			}
-		}
-		state->euro_last_cycles = now;
-		/* OFW filters in +-16383 units, then doubles */
-		*x = (int16_t)CLAMP(2.0f * one_euro_step(&state->euro_x, (float)*x * 0.5f, rate_hz),
-		                    -32767.0f, 32767.0f);
-		*y = (int16_t)CLAMP(2.0f * one_euro_step(&state->euro_y, (float)*y * 0.5f, rate_hz),
-		                    -32767.0f, 32767.0f);
-	}
-	else
-	{
-		state->euro_x.primed = false;
-		state->euro_y.primed = false;
-	}
+	olympus_pad_position(state, right, state->touched, normalized_x, normalized_y, &sp, x, y);
 
 	if(!state->click_filter_initialized)
 	{

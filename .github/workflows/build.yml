@@ -49,6 +49,13 @@ jobs:
           mkdir -p out
           cp "$(ls -t zephyr/build-app-ibex/zephyr/IBEX_CUSTOM_*.fw | head -1)" out/SC26RE_1k.fw
 
+      - name: Trackpads against Valve's firmware (ARM emulator)
+        run: |
+          # Stock trackpads must give exactly what Valve's firmware gives (tools/ofw_emu)
+          python3 -m pip install --quiet unicorn pyelftools
+          curl -fsSL -o /tmp/IBEX_FW_6AE90BC5.fw https://opensteamcontroller.github.io/IbexFirmware/Controller/IBEX_FW_6AE90BC5.fw
+          python3 tools/ofw_emu/pos_test.py /tmp/IBEX_FW_6AE90BC5.fw zephyr/build-app-ibex/zephyr/zephyr.elf
+
       - name: Build test variant (diagnostic counters in the settings paths)
         run: |
           printf 'CONFIG_SC26RE_DIAG=y\n' >> app/prj.conf
