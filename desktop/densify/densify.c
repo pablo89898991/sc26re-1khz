@@ -5,11 +5,11 @@
  *
  * stdin, one command per line:
  *   R <hz>        output rate (100..8000)
- *   S <x> <y>     the controller's running totals of gyro mouse counts (int16, wrapping), as a
- *                 report arrived; the time of arrival is taken here
+ *   S <x> <y> [t] the controller's running totals of gyro mouse counts (int16, wrapping) and the
+ *                 report's IMU timestamp (us, wrapping; speed and timing go by it, arrival otherwise)
  *   X             the gyro mouse stopped (or the totals are no longer sent): stop, forget the speed
  *   Q             quit (stdin closing quits too)
- * stdout: "ok <backend>" once ready, "err <text>" on failure; "st <reports/s> <moves/s>" every second.
+ * stdout: "ok <backend>" once ready, "err <text>" on failure; "st <reports/s> <moves/s> <steps/s>" every second.
  *
  * Exact sum: the cursor ends where the controller's totals say. Between reports it runs ahead on
  * the last speed for at most one report interval (8 ms at most), so a stop overshoots by less than
@@ -66,14 +66,21 @@ static volatile int rate_hz = 2000;
 static volatile int quit;
 static int have;              /* a first report seen since the last X */
 static int16_t last_raw[2];   /* last totals as sent */
-static double target[2];      /* unwrapped totals (counts) */
-static double vel[2];         /* counts per second, from the last two reports */
-static double t_last;         /* arrival of the last report */
-static double interval = 0.002; /* last report interval (s) */
+static double total[2];       /* unwrapped totals (counts) */
 static double emitted[2];     /* counts already given to the OS (whole counts) */
-static long n_reports, n_moves;
+static double vel[2];         /* counts per second */
+static double ct_last;        /* controller time of the last report (s) */
+static double t_arrival;      /* local arrival of the last report */
+static double off_min;        /* smallest (arrival - controller time): the fastest delivery */
+static double interval = 0.001; /* smoothed controller time between reports */
+static uint32_t ts_last;      /* last controller timestamp (us), for unwrapping */
+static double ct_base;
+static long n_reports, n_moves, n_ticks;
+/* recent reports in controller time, for the speed */
+#define HIST 64
+static double h_t[HIST], h_x[HIST], h_y[HIST];
+static int h_n, h_i;
 
-/* ---- output ---- */
 #ifdef DENSIFY_TEST
 static const char *backend = "test";
 static long sum_x, sum_y, moves_x;
@@ -153,15 +160,17 @@ static void out_move(int dx, int dy)
 static void tick(void)
 {
 	int d[2] = { 0, 0 };
-	double t;
 
 	LOCK();
+	n_ticks++;
 	if(have)
 	{
-		t = now_s();
-		/* run ahead on the last speed for at most one report interval (8 ms at most) */
-		double ahead = t - t_last;
-		double cap = interval < 0.008 ? interval : 0.008;
+		/* now in controller time (the fastest delivery seen sets the offset), and how far past
+		 * the last report: run ahead on the speed while the next report is on its way, for at most
+		 * 8 ms (Windows and the browser deliver reports in bursts; a stop overshoots by less than
+		 * 8 ms of movement, which the next report takes back) */
+		double ahead = (now_s() - off_min) - ct_last;
+		double cap = 0.008;
 
 		if(ahead > cap)
 		{
@@ -173,7 +182,7 @@ static void tick(void)
 		}
 		for(int i = 0; i < 2; ++i)
 		{
-			double want = target[i] + vel[i] * ahead;
+			double want = total[i] + vel[i] * ahead;
 			double diff = floor(want - emitted[i] + 0.5);
 
 			if(diff != 0)
@@ -187,30 +196,63 @@ static void tick(void)
 	if(d[0] || d[1])
 	{
 		out_move(d[0], d[1]);
+		LOCK();
 		n_moves++;
+		UNLOCK();
 	}
 }
 
-static void on_sample(int x, int y)
+/* a report: the totals and, from firmware v51.22, its IMU timestamp (us, wrapping) */
+static void on_sample(int x, int y, int has_ts, uint32_t ts)
 {
 	double t = now_s();
 
 	LOCK();
 	n_reports++;
+	double ct;
+
+	if(!has_ts)
+	{
+		ct = t; /* no controller clock: arrival time */
+	}
+	else if(!have)
+	{
+		ct_base = 0;
+		ct = 0;
+	}
+	else
+	{
+		int32_t dus = (int32_t)(ts - ts_last); /* wrap-safe */
+
+		if(dus == 0 && (int16_t)x == last_raw[0] && (int16_t)y == last_raw[1])
+		{
+			UNLOCK(); /* the same sample again (a button report): nothing new */
+			return;
+		}
+		ct_base += dus * 1e-6;
+		ct = ct_base;
+	}
+	ts_last = ts;
 	if(!have)
 	{
-		/* first totals: the start, nothing to move yet */
 		have = 1;
 		last_raw[0] = (int16_t)x;
 		last_raw[1] = (int16_t)y;
-		target[0] = emitted[0] = 0;
-		target[1] = emitted[1] = 0;
+		total[0] = emitted[0] = total[1] = emitted[1] = 0;
 		vel[0] = vel[1] = 0;
-		t_last = t;
+		ct_last = ct;
+		off_min = t - ct;
+		t_arrival = t;
+		h_n = 0;
+		h_i = 0;
+		h_t[0] = ct;
+		h_x[0] = h_y[0] = 0;
+		h_n = 1;
+		h_i = 1;
 		UNLOCK();
 		return;
 	}
-	double dt = t - t_last;
+	double dct = ct - ct_last;
 	int16_t r[2] = { (int16_t)x, (int16_t)y };
 
 	for(int i = 0; i < 2; ++i)
@@ -218,15 +260,55 @@ static void on_sample(int x, int y)
 		int16_t step = (int16_t)(r[i] - last_raw[i]); /* wrap-safe */
 
 		last_raw[i] = r[i];
-		target[i] += step;
-		/* speed from this report; a long gap (no movement, link busy) means no speed */
-		vel[i] = (dt > 0.0001 && dt < 0.02) ? step / dt : 0;
+		total[i] += step;
 	}
-	if(dt > 0.0001 && dt < 0.02)
+	/* the delivery offset: the smallest seen, creeping up 2 ms per second to follow clock drift */
+	double off = t - ct;
+
+	off_min = off < off_min + (dct > 0 ? dct : 0) * 0.002 ? off : off_min + (dct > 0 ? dct : 0) * 0.002;
+	if(dct > 0.00005 && dct < 0.02)
 	{
-		interval = dt;
+		interval += (dct - interval) * 0.1;
 	}
-	t_last = t;
+	h_t[h_i] = ct;
+	h_x[h_i] = total[0];
+	h_y[h_i] = total[1];
+	h_i = (h_i + 1) % HIST;
+	if(h_n < HIST)
+	{
+		h_n++;
+	}
+	/* speed over the last ~6 ms of controller time (smooths delivery bursts); a gap = stopped */
+	if(dct > 0.03)
+	{
+		vel[0] = vel[1] = 0;
+	}
+	else
+	{
+		int best = -1;
+
+		for(int k = 1; k < h_n; ++k)
+		{
+			int j = (h_i - 1 - k + HIST) % HIST;
+
+			if(ct - h_t[j] > 0.03)
+			{
+				break;
+			}
+			best = j;
+			if(ct - h_t[j] >= 0.006)
+			{
+				break;
+			}
+		}
+		if(best >= 0 && ct - h_t[best] > 0.0005)
+		{
+			vel[0] = (total[0] - h_x[best]) / (ct - h_t[best]);
+			vel[1] = (total[1] - h_y[best]) / (ct - h_t[best]);
+		}
+	}
+	ct_last = ct;
+	t_arrival = t;
 	UNLOCK();
 }
 
@@ -238,8 +320,8 @@ static void on_stop(void)
 
 	if(have)
 	{
-		d0 = (int)floor(target[0] - emitted[0] + 0.5);
-		d1 = (int)floor(target[1] - emitted[1] + 0.5);
+		d0 = (int)floor(total[0] - emitted[0] + 0.5);
+		d1 = (int)floor(total[1] - emitted[1] + 0.5);
 	}
 	have = 0;
 	vel[0] = vel[1] = 0;
@@ -250,8 +332,35 @@ static void on_stop(void)
 	}
 }
 
+static __attribute__((unused)) int active(void)
+{
+	int a;
+
+	LOCK();
+	a = have && now_s() - t_arrival < 0.1;
+	UNLOCK();
+	return a;
+}
+
+static void stats(double *last_st)
+{
+	if(now_s() - *last_st >= 1.0)
+	{
+		*last_st = now_s();
+		LOCK();
+		printf("st %ld %ld %ld\n", n_reports, n_moves, n_ticks);
+		n_reports = n_moves = n_ticks = 0;
+		UNLOCK();
+		fflush(stdout);
+	}
+}
+
 /* ---- output thread: a steady rate ---- */
 #ifdef _WIN32
+/* Windows wakes a sleeping thread only about every 0.5-1 ms, even with a high resolution timer:
+ * sleeping between 0.25-1 ms steps made the moves come in bursts (measured: 2000 Hz gave 600-700
+ * moves/s). So while the gyro mouse runs, the last 1.5 ms before each step are spent spinning;
+ * with no reports for 0.1 s the thread sleeps 5 ms at a time. */
 static DWORD WINAPI out_thread(LPVOID arg)
 {
 	(void)arg;
@@ -265,33 +374,39 @@ static DWORD WINAPI out_thread(LPVOID arg)
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 	while(!quit)
 	{
-		next += 1.0 / rate_hz;
-		double wait = next - now_s();
-
-		if(wait < -0.01)
-		{
-			next = now_s(); /* fell far behind (sleep, load): no burst to catch up */
-		}
-		else if(wait > 0.0003 && tm)
+		if(!active())
 		{
 			LARGE_INTEGER due;
 
-			due.QuadPart = -(LONGLONG)((wait - 0.0002) * 1e7); /* 100 ns units, relative */
+			due.QuadPart = -50000; /* 5 ms */
+			SetWaitableTimer(tm, &due, 0, NULL, NULL, FALSE);
+			WaitForSingleObject(tm, 20);
+			next = now_s();
+			tick(); /* finishes a movement that stopped */
+			stats(&last_st);
+			continue;
+		}
+		next += 1.0 / rate_hz;
+		double wait = next - now_s();
+
+		if(wait < -0.005)
+		{
+			next = now_s(); /* fell far behind (load): no burst to catch up */
+		}
+		else if(wait > 0.002)
+		{
+			LARGE_INTEGER due;
+
+			due.QuadPart = -(LONGLONG)((wait - 0.0015) * 1e7); /* 100 ns units, relative */
 			SetWaitableTimer(tm, &due, 0, NULL, NULL, FALSE);
 			WaitForSingleObject(tm, 20);
 		}
 		while(now_s() < next)
 		{
-			YieldProcessor(); /* the last fraction of a ms */
+			YieldProcessor();
 		}
 		tick();
-		if(now_s() - last_st >= 1.0)
-		{
-			last_st = now_s();
-			printf("st %ld %ld\n", n_reports, n_moves);
-			fflush(stdout);
-			n_reports = n_moves = 0;
-		}
+		stats(&last_st);
 	}
 	return 0;
 }
@@ -324,13 +439,7 @@ static void *out_thread(void *arg)
 		{
 		}
 		tick();
-		if(now_s() - last_st >= 1.0)
-		{
-			last_st = now_s();
-			printf("st %ld %ld\n", n_reports, n_moves);
-			fflush(stdout);
-			n_reports = n_moves = 0;
-		}
+		stats(&last_st);
 	}
 	return NULL;
 }
@@ -373,9 +482,12 @@ int main(void)
 	{
 		int a, b;
 
-		if(line[0] == 'S' && sscanf(line + 1, "%d %d", &a, &b) == 2)
+		unsigned long ts;
+		int n;
+
+		if(line[0] == 'S' && (n = sscanf(line + 1, "%d %d %lu", &a, &b, &ts)) >= 2)
 		{
-			on_sample(a, b);
+			on_sample(a, b, n == 3, n == 3 ? (uint32_t)ts : 0U);
 		}
 		else if(line[0] == 'R' && sscanf(line + 1, "%d", &a) == 1)
 		{

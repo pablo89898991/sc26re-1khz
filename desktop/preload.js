@@ -16,6 +16,6 @@ contextBridge.exposeInMainWorld("sc26reApp", {
   /* 1.5: a Steam Input community layout by its number: { id, title, filename, vdf } */
   steamConfig: id => ipcRenderer.invoke("steamConfig", String(id)),
   /* 1.7: gyro mouse densify (the hidden companion_gyro page): the controller's running totals, and stop */
-  gyroSample: (x, y) => ipcRenderer.send("gyroSample", x | 0, y | 0),
+  gyroSample: (x, y, t) => ipcRenderer.send("gyroSample", x | 0, y | 0, t >>> 0),
   gyroStop: () => ipcRenderer.send("gyroStop"),
 });

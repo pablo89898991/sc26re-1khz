@@ -370,9 +370,9 @@ function densifyStart() {
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (line.startsWith("st ")) { const [, r, m] = line.split(" "); const now = Date.now();
+      if (line.startsWith("st ")) { const [, r, m, k] = line.split(" "); const now = Date.now();
         densifyPeak = densifyPeak.filter(x => now - x.t < 15000); densifyPeak.push({ t: now, m: +m });
-        densifyStat = { r: +r, m: +m, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
+        densifyStat = { r: +r, m: +m, k: +k || 0, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
       else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }
     }
   });
@@ -400,7 +400,7 @@ function densifyLabel() {
   if (densifyErr) return "Gyro mouse densify: " + densifyErr;
   if (!densifyStat || !densifyStat.r) return `Gyro mouse densify: ${conf.densifyHz} Hz, waiting for the gyro mouse`;
   /* moves are whole pixels: a slow turn gives fewer moves than the rate; the peak shows what fast turns reach */
-  return `Gyro mouse densify: ${densifyStat.r} reports/s → ${densifyStat.m} moves/s (peak ${densifyStat.peak} in 15 s)`;
+  return `Gyro mouse densify: ${densifyStat.r} reports/s → ${densifyStat.k ? densifyStat.k + " steps/s, " : ""}${densifyStat.m} moves/s (peak ${densifyStat.peak} in 15 s)`;
 }
 let tipBase = "";
 function updTip() { if (tray) tray.setToolTip(tipBase + (conf.densifyHz ? "\n" + densifyLabel() : "")); }
@@ -435,7 +435,7 @@ app.whenReady().then(() => {
   });
   steamConfigServer();
   ipcMain.on("arrange", () => toggleArrange());
-  ipcMain.on("gyroSample", (e, x, y) => { if (gyroWin && e.sender === gyroWin.webContents && densifyIn) densifyIn.write(`S ${x | 0} ${y | 0}\n`); });
+  ipcMain.on("gyroSample", (e, x, y, t) => { if (gyroWin && e.sender === gyroWin.webContents && densifyIn) densifyIn.write(`S ${x | 0} ${y | 0} ${t >>> 0}\n`); });
   ipcMain.on("gyroStop", e => { if (gyroWin && e.sender === gyroWin.webContents && densifyIn) densifyIn.write("X\n"); });
   ipcMain.on("battery", (e, info) => {
     const b = info && typeof info.text === "string" ? { pct: +info.pct || 0, text: info.text.slice(0, 120), charging: !!info.charging } : null;

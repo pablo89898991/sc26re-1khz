@@ -21,7 +21,7 @@ function onReport(e) {
   const v = e.data; if (v.byteLength < 39) return;
   if (v.getInt16(37, true) === MARK) {
     if (active && active !== e.device) return; /* one controller at a time */
-    active = e.device; app.gyroSample(v.getInt16(33, true), v.getInt16(35, true));
+    active = e.device; app.gyroSample(v.getInt16(33, true), v.getInt16(35, true), v.getUint32(29, true)); /* + the IMU timestamp (us) */
   } else if (active === e.device) { active = null; app.gyroStop(); }
 }
 async function openAll() {
