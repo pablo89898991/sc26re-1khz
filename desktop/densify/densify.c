@@ -349,13 +349,20 @@ static __attribute__((unused)) int active(void)
 	return a;
 }
 
+static void hid_summary(int *open_n, int *pad_n, int *act, long *marked);
 static void stats(double *last_st)
 {
 	if(now_s() - *last_st >= 1.0)
 	{
 		*last_st = now_s();
 		LOCK();
-		printf("st %ld %ld %ld\n", n_reports, n_moves, n_ticks);
+		int on, pn, act;
+		long mk;
+
+		hid_summary(&on, &pn, &act, &mk);
+		/* the last four for diagnosis: devices open, devices with pad reports in the last 0.5 s,
+		 * the active one, reports with the marker from any device */
+		printf("st %ld %ld %ld %d %d %d %ld\n", n_reports, n_moves, n_ticks, on, pn, act, mk);
 		n_reports = n_moves = n_ticks = 0;
 		UNLOCK();
 		fflush(stdout);
@@ -487,7 +494,7 @@ static volatile uint8_t pad_dev[MAX_DEV];
  * leaves its device open on Windows without an error; it gets no heartbeat (a feature report to
  * it can block for seconds, holding up the one to the Puck) and is reopened after 2 s */
 static volatile double pad_rx[MAX_DEV];
-static volatile long hid_reports;
+static volatile long hid_reports, hid_marked_all;
 
 /* one input report (with its ID first) from device i */
 static void hid_report(int i, const uint8_t *r, int n)
@@ -504,6 +511,8 @@ static void hid_report(int i, const uint8_t *r, int n)
 	if(az == MARK)
 	{
 		static double last_mark;
+
+		hid_marked_all++;
 		double t = now_s();
 
 		/* one controller at a time; another link takes over when the current one has been quiet
@@ -932,6 +941,27 @@ static void hid_start(void)
 	pthread_setschedparam(t, SCHED_FIFO, &sp); /* only if allowed */
 }
 #endif
+
+static void hid_summary(int *open_n, int *pad_n, int *act, long *marked)
+{
+	double t = now_s();
+
+	*open_n = *pad_n = 0;
+	for(int i = 0; i < MAX_DEV; ++i)
+	{
+		if(devs[i].used)
+		{
+			(*open_n)++;
+		}
+		if(pad_dev[i] && t - pad_rx[i] < 0.5)
+		{
+			(*pad_n)++;
+		}
+	}
+	*act = active_dev;
+	*marked = hid_marked_all;
+	hid_marked_all = 0;
+}
 
 int main(void)
 {

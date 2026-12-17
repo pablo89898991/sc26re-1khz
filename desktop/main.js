@@ -349,7 +349,7 @@ function steamConfigServer() {
  * controller goes back to its own mouse reports.
  */
 const DENSIFY_RATES = [1000, 2000, 4000];
-let gyroWin = null, densifyProc = null, densifyStat = null, densifyErr = null, densifyIn = null, densifyPeak = [];
+let densifyDiag = "", gyroWin = null, densifyProc = null, densifyStat = null, densifyErr = null, densifyIn = null, densifyPeak = [];
 function densifyBin() {
   const exe = "sc26re-densify" + (process.platform === "win32" ? ".exe" : "");
   const packed = path.join(process.resourcesPath || "", "densify", exe);
@@ -370,7 +370,7 @@ function densifyStart() {
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (line.startsWith("st ")) { const [, r, m, k] = line.split(" "); const now = Date.now();
+      if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk] = line.split(" "); const now = Date.now(); densifyDiag = dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk}]` : "";
         densifyPeak = densifyPeak.filter(x => now - x.t < 15000); densifyPeak.push({ t: now, m: +m });
         densifyStat = { r: +r, m: +m, k: +k || 0, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
       else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }
@@ -400,9 +400,10 @@ function setDensify(hz) {
 function densifyLabel() {
   if (!conf.densifyHz) return "Gyro mouse densify: off";
   if (densifyErr) return "Gyro mouse densify: " + densifyErr;
-  if (!densifyStat || !densifyStat.r) return `Gyro mouse densify: ${conf.densifyHz} Hz, waiting for the gyro mouse`;
+  /* short: Windows cuts tray tooltips at 127 characters */
+  if (!densifyStat || !densifyStat.r) return `Densify ${conf.densifyHz}: waiting for the gyro mouse ${densifyDiag}`;
   /* moves are whole pixels: a slow turn gives fewer moves than the rate; the peak shows what fast turns reach */
-  return `Gyro mouse densify: ${densifyStat.r} reports/s → ${densifyStat.k ? densifyStat.k + " steps/s, " : ""}${densifyStat.m} moves/s (peak ${densifyStat.peak} in 15 s)`;
+  return `Densify: ${densifyStat.r} rep/s, ${densifyStat.k} steps/s, ${densifyStat.m} moves/s (peak ${densifyStat.peak}) ${densifyDiag}`;
 }
 let tipBase = "";
 function updTip() { if (tray) tray.setToolTip(tipBase + (conf.densifyHz ? "\n" + densifyLabel() : "")); }
