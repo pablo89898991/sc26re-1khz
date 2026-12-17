@@ -309,8 +309,25 @@ static int16_t clamp_i16_int(int32_t value)
 	return (int16_t)CLAMP(value, INT16_MIN, INT16_MAX);
 }
 
+/* v51.22 stock IMU: Valve's 6AE90BC5 conversions (0x3bbb0 / 0x3bda0), floats truncated, stored as
+ * int16 without a clamp; checked against Valve's instruction sequence in tools/ofw_emu/imu_test.py */
+__attribute__((noinline)) int16_t ofw_accel_to_report(float ms2)
+{
+	return (int16_t)(int32_t)((ms2 / 19.6133f) * 32767.0f);
+}
+
+__attribute__((noinline)) int16_t ofw_gyro_to_report(float rad_s)
+{
+	return (int16_t)(int32_t)((((rad_s * 180.0f) / 3.14159274f) * 32767.0f) / 2000.0f);
+}
+
 static int16_t accel_axis_to_report(float ms2)
 {
+	if(imu_stock)
+	{
+		return ofw_accel_to_report(ms2);
+	}
+
 	float report_units =
 	    ms2 * 1000000.0f / ((float)SENSOR_G / 1000000.0f * IMU_ACCEL_UG_PER_REPORT_UNIT);
 
@@ -319,6 +336,11 @@ static int16_t accel_axis_to_report(float ms2)
 
 static int16_t gyro_axis_to_report(float rad_s)
 {
+	if(imu_stock)
+	{
+		return ofw_gyro_to_report(rad_s);
+	}
+
 	int32_t degrees_e5 = (int32_t)(rad_s * IMU_DEGREES_E5_PER_RADIAN);
 
 	return clamp_i16_int(degrees_e5 / IMU_GYRO_REPORT_SCALE_DIVISOR);
@@ -341,7 +363,8 @@ static void apply_orientation_i16(int16_t xyz[3])
 		{
 			value += mounting_matrix[row * 3 + col] * in[col];
 		}
-		xyz[row] = clamp_i16_int(value);
+		/* stock 0x3b994 keeps the low 16 bits */
+		xyz[row] = imu_stock ? (int16_t)value : clamp_i16_int(value);
 	}
 }
 #endif

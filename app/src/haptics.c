@@ -1062,7 +1062,8 @@ void haptics_touchpad_update(bool right, bool pressure_active, bool touch_active
 				state->y = y;
 				state->move_count++;
 			}
-			if(HAPTICS_LIZARD_MOVE_THRESHOLD * state->move_count > (uint32_t)MAX(increment, 0))
+			/* stock 0x1cbd0: signed compare with Steam's haptic_increment (14) */
+			if((int32_t)(HAPTICS_LIZARD_MOVE_THRESHOLD * state->move_count) > (int32_t)increment)
 			{
 				struct haptics_effect effect = {
 					.type = HAPTICS_EFFECT_TICK,
