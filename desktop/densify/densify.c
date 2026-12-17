@@ -641,10 +641,11 @@ static void hid_scan(void)
 			devs[i].stale = 1;
 			CancelIoEx(devs[i].rd, NULL);
 		}
-		/* no report at all for 3 s: reopen. A Bluetooth controller's device appears as it connects,
-		 * and opened at once (before its HID service is ready) it never delivered a report: the
-		 * helper waited forever while the controller ran on Bluetooth */
-		else if(devs[i].used && !devs[i].dead && devs[i].th && !devs[i].stale && now_s() - devs[i].rx_any > 3.0)
+		/* a Bluetooth controller with no report at all for 3 s: reopen (its device appears as it
+		 * connects; opened before its HID service is ready it may stay silent). Only Bluetooth:
+		 * the Puck's unused interfaces are silent all the time */
+		else if(devs[i].used && !devs[i].dead && devs[i].th && !devs[i].stale && now_s() - devs[i].rx_any > 3.0 &&
+		        strstr(devs[i].path, "00001812") != NULL)
 		{
 			devs[i].stale = 1;
 			CancelIoEx(devs[i].rd, NULL);

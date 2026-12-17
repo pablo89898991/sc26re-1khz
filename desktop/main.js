@@ -365,12 +365,14 @@ function densifyStart() {
   densifyIn.on("error", () => {});
   densifyIn.write(`R ${conf.densifyHz}\n`);
   let buf = "";
-  /* diagnostics: every second the helper's devices, in Downloads/sc26re-densify-diag.txt (new each
-   * start, at most 2 MB) */
+  /* diagnostics on request (environment variable SC26RE_DENSIFY_DIAG=1): every second the helper's
+   * devices, in Downloads/sc26re-densify-diag.txt (new each start, at most 2 MB) */
+  const diagOn = process.env.SC26RE_DENSIFY_DIAG === "1";
   const diagFile = path.join(app.getPath("downloads"), "sc26re-densify-diag.txt");
   let diagBlock = [], diagSize = 0;
-  try { fs.writeFileSync(diagFile, `SC26RE densify diagnostics ${new Date().toISOString()} ${conf.densifyHz} Hz\n`); } catch (e) {}
+  if (diagOn) try { fs.writeFileSync(diagFile, `SC26RE densify diagnostics ${new Date().toISOString()} ${conf.densifyHz} Hz\n`); } catch (e) {}
   const diagWrite = st => {
+    if (!diagOn) { diagBlock = []; return; }
     const text = `${new Date().toISOString()} ${st}\n${diagBlock.join("\n")}\n`; diagBlock = [];
     if (diagSize > 2e6) return; diagSize += text.length;
     try { fs.appendFileSync(diagFile, text); } catch (e) {}
@@ -382,7 +384,7 @@ function densifyStart() {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (line.startsWith("dv ")) { diagBlock.push(line); continue; }
       if (line.startsWith("st ")) diagWrite(line);
-      if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk, dHo, dHf] = line.split(" "); const now = Date.now(); densifyDiag = dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk} h${dHo}/${dHf}]` : "";
+      if (line.startsWith("st ")) { const [, r, m, k, dOpen, dPad, dAct, dMk, dHo, dHf] = line.split(" "); const now = Date.now(); densifyDiag = diagOn && dOpen !== undefined ? `[d${dOpen} p${dPad} a${dAct} m${dMk} h${dHo}/${dHf}]` : "";
         densifyPeak = densifyPeak.filter(x => now - x.t < 15000); densifyPeak.push({ t: now, m: +m });
         densifyStat = { r: +r, m: +m, k: +k || 0, peak: Math.max(...densifyPeak.map(x => x.m)) }; updTip(); }
       else if (line.startsWith("err ")) { densifyErr = line.slice(4); buildTray(); }
