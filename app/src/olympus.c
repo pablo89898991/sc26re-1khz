@@ -1343,7 +1343,8 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 		}
 		state->core.thr_on = (int16_t)touch_threshold;
 		state->core.thr_off = (int16_t)release_threshold;
-		state->core.cal_on = true;
+		/* stock: setting 66 turns the per-pad axis calibration on (> 0, Valve's default 1) */
+		state->core.cal_on = registry_setting_or_default(SETTING_TRACKPAD_CLIP, 1) > 0;
 		olympus_pad_core(&state->core, xs, ys, right ? cal_right : cal_left);
 		state->touched = state->core.touched;
 		normalized_x = state->core.nx;
