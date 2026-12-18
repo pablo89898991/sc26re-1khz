@@ -141,15 +141,25 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 static int16_t values[SC26RE_CFG_COUNT];
 static bool initialised;
 
+/* registry id -> the entry that overrides it, -1 for none (the descs are constant: built once).
+ * The report loop, the IMU and the trackpad threads read settings thousands of times a second;
+ * searching all entries on every read took up to 30% of the processor (hwtest profiler, v51.22) */
+static int8_t registry_cfg[IBEX_SETTING_COUNT];
+
 static void ensure_init(void)
 {
 	if(initialised)
 	{
 		return;
 	}
+	memset(registry_cfg, -1, sizeof(registry_cfg));
 	for(size_t i = 0; i < SC26RE_CFG_COUNT; ++i)
 	{
 		values[i] = descs[i].def;
+		if(descs[i].registry_id < IBEX_SETTING_COUNT && registry_cfg[descs[i].registry_id] < 0)
+		{
+			registry_cfg[descs[i].registry_id] = (int8_t)i;
+		}
 	}
 	initialised = true;
 }
@@ -181,27 +191,27 @@ bool sc26re_cfg_is_auto(enum sc26re_cfg_id id)
 bool sc26re_cfg_registry_override(uint8_t registry_id, int16_t *value)
 {
 	ensure_init();
-	for(size_t i = 0; i < SC26RE_CFG_COUNT; ++i)
-	{
-		if(descs[i].registry_id == registry_id && values[i] != SC26RE_CFG_AUTO)
-		{
-			/* stock trackpads: the click and noise thresholds stay Steam's */
-			if((i == SC26RE_CFG_TP_CLICK || i == SC26RE_CFG_TP_NOISE) && values[SC26RE_CFG_TP_STOCK] == 1)
-			{
-				continue;
-			}
-			int32_t v = (int32_t)values[i] * descs[i].registry_mul;
 
-			/* auto-off: 0 minutes = never; the registry has no "never", so use the maximum */
-			if(i == SC26RE_CFG_AUTO_OFF && values[i] == 0)
-			{
-				v = INT16_MAX;
-			}
-			*value = (int16_t)CLAMP(v, INT16_MIN, INT16_MAX);
-			return true;
-		}
+	int i = registry_id < IBEX_SETTING_COUNT ? registry_cfg[registry_id] : -1;
+
+	if(i < 0 || values[i] == SC26RE_CFG_AUTO)
+	{
+		return false;
 	}
-	return false;
+	/* stock trackpads: the click and noise thresholds stay Steam's */
+	if((i == SC26RE_CFG_TP_CLICK || i == SC26RE_CFG_TP_NOISE) && values[SC26RE_CFG_TP_STOCK] == 1)
+	{
+		return false;
+	}
+	int32_t v = (int32_t)values[i] * descs[i].registry_mul;
+
+	/* auto-off: 0 minutes = never; the registry has no "never", so use the maximum */
+	if(i == SC26RE_CFG_AUTO_OFF && values[i] == 0)
+	{
+		v = INT16_MAX;
+	}
+	*value = (int16_t)CLAMP(v, INT16_MIN, INT16_MAX);
+	return true;
 }
 
 static int find(const char *path)

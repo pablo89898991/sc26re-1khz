@@ -345,9 +345,10 @@ bool ibex_setting_get(uint8_t id, int16_t *value)
 	{
 		return false;
 	}
-	k_mutex_lock(&registry_mutex, K_FOREVER);
-	*value = setting_values[id];
-	k_mutex_unlock(&registry_mutex);
+	/* one aligned int16_t: a single load, no lock needed (the mutex here, taken thousands of
+	 * times a second by the report loop, the IMU and trackpad threads, cost ~10% of the
+	 * processor in locking and thread switches; writes still take it) */
+	*value = ((volatile const int16_t *)setting_values)[id];
 	(void)sc26re_cfg_registry_override(id, value);
 	return true;
 }
