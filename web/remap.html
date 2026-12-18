@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-18a</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-17c</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -335,7 +335,6 @@
       <p><b>Xbox pad over Bluetooth</b> (firmware v51.20+): with Pad output “Steam + Xbox 360” or “Xbox 360 only” the controller also shows up as a second Bluetooth device, <b>“Xbox Wireless Controller”</b>, next to the Steam pad of the same slot — the same as over the cable or the Puck, with the game’s rumble. Pair it once: with the Steam pad connected press <b>Pair Xbox pad</b> at the top, or turn the controller off, hold <b>X + RB</b> (or <b>X + LB</b>), press <b>Steam</b> and keep holding about 3 s, to the second chime. The LED double-flashes green for 60 s; in Windows: Settings → Bluetooth &amp; devices → Add device → Bluetooth → “Xbox Wireless Controller”. Pairing it sets Pad output to “Steam + Xbox 360” if it was “Steam Controller”, and removes that slot’s older Xbox pairing (remove the old entry in Windows too). From then on it connects together with the Steam pad, only while the Steam pad is connected. Because it carries the Xbox Wireless Controller’s IDs, Steam may treat it as a real Xbox controller; if a game sees the input twice, turn off Steam Input for Xbox controllers or use “Xbox 360 only”. The “Output” box on “Buttons &amp; profiles” shows whether it runs. Over Bluetooth the mouse moves relatively (no absolute position).</p>
       <h3>Gyro mouse over the Puck</h3>
       <p>The Puck carries one report at a time: a mouse report or the pad state. The mouse always goes first, at the <b>Mouse rate (Puck / Bluetooth)</b> you set (Advanced on the gyro page). From firmware v51.21 the pad state fills the gaps between mouse reports, at most 250 times a second, and never sooner than 1.5 ms after a mouse report, so the Puck never drops a mouse report for it. With the gyro mouse moving at Mouse rate 500 Steam Input gets about 200–250 pad reports a second (with v51.20 about 160, at times far fewer); with the gyro mouse still the pad gets the Puck to itself (about 800–950). A mouse tester shows how many mouse reports there were: the gyro mouse sends one only when the controller has moved by at least one count, so turn faster for a higher number.</p>
-      <p><b>666 (mouse priority, Puck)</b> (firmware v51.22+): while the gyro mouse moves, the controller sends the Puck one report every 1.5 ms (up to 666 a second), the mouse first; the pad state takes a turn only when a button, trigger, stick or trackpad changed (and at least every 50 ms). The Puck passes one report per millisecond to the PC and keeps only the newest, so faster than that would lose mouse reports, and with them movement; this is as fast as the Puck goes without loss. When the gyro mouse is still, the pad has the Puck to itself again. Over Bluetooth it works as 500. For a cursor that moves 1000–4000 times a second use <b>Gyro mouse densify</b> in the Companion app.</p>
       <h3>Factory reset</h3>
       <p>Turn the controller off, hold <b>Menu + View + LB + RB</b>, press <b>Steam</b> and keep holding about 3 s. It clears everything the custom firmware stores: profiles, settings, calibrations, the Puck pairing and every Bluetooth pairing (both slots, Steam and Xbox pads). Remove the controller’s entries in the computer’s Bluetooth settings afterwards and pair again.</p>
       <h3>Mode shifts</h3>
@@ -1585,7 +1584,7 @@ const GY=[
  ["gm_cal_button","360° calibration button","sel",BTNOPTS.slice(1),1,""],
  ["gm_cal_speed","360° calibration turn speed","num",[100,20000,100],1,"counts/s"],
  ["gm_rate","Mouse rate (cable)","sel",[[1000,"1000 (mouse priority)"],[500,"500 / 500"]],1,""],
- ["gm_rate_wl","Mouse rate (Puck / Bluetooth)","sel",[[666,"666 (mouse priority, Puck)"],[500,"500 (default)"],[333,"333"],[250,"250"],[125,"125"]],1,""],
+ ["gm_rate_wl","Mouse rate (Puck / Bluetooth)","sel",[[500,"500 (default)"],[333,"333"],[250,"250"],[125,"125"]],1,""],
  ["gm_band_soft","Mouse dead bands","sel",[[1,"soft"],[0,"hard"]],1,""],
  ["gmb:p","Mouse dead band pitch","gband",null,0,"°/s; 0 and 0 = off (default)"],
  ["gmb:y","Mouse dead band yaw","gband",null,0,""],
