@@ -329,7 +329,7 @@ int settings_load_subtree_direct(const char *sub, settings_load_direct_cb cb, vo
 
 /* ---- API for the driver ---- */
 void sim_reset_store(void) { for(int i = 0; i < NKEYS; ++i) { free(store[i].v); store[i].v = NULL; } }
-void sim_boot(void) { now_ms = 1000; evlen = 0; evlog[0] = 0; sc26re_cfg_load(); remap_init(); }
+void sim_boot(void) { now_ms = 1000; evlen = 0; evlog[0] = 0; sc26re_cfg_initialised = false; /* a power-on: what was only applied is gone */ sc26re_cfg_load(); remap_init(); }
 void sim_set_time(int64_t ms) { now_ms = ms; }
 int64_t sim_time(void) { return now_ms; }
 size_t sim_report_size(void) { return sizeof(struct controller_report); }

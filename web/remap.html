@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-18b</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-18c</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -1140,11 +1140,14 @@ async function cfgGet(n){ const b=await read("sc26re/"+n); const v=b.length>=2?s
  * dropped. So: stage, read back until the value is there (a few tries), save, then read again, which
  * waits out the flash write before the next request goes. The firmware may adjust a value (range, report
  * rate steps, "auto" = -32768): what it reads back after the tries is what it keeps. A setting the
- * controller already has (as read, and not just applied) is not written again by a page of settings
- * (skipKnown): one Save writes only what changed, instead of dozens of flash writes. Single switches
+ * controller already has is not staged again by a page of settings (skipKnown), but Save still stores it:
+ * the page cannot know whether that value was saved or only applied (in an earlier connection, by another
+ * page), and the firmware skips a flash write that would store the same value. Single switches
  * (remapper on, active profile…) always write: the controller may have changed them itself. */
 async function cfgPut(n,v,save,skipKnown){ const path="sc26re/"+n;
-  if(skipKnown&&cfgKnown[n]===v&&(!save||!cfgUnsaved.has(n))) return;
+  /* Save always stores: the value on the controller may be one applied (not saved) in an earlier
+   * connection or by another page, which this page cannot know; only Apply skips an unchanged value */
+  if(skipKnown&&cfgKnown[n]===v){ if(save){ await send(path,0xEF); await cfgGet(n); cfgUnsaved.delete(n); } return; }
   for(let a=0;a<4;a++){ await send(path,0xEE,[v&255,(v>>8)&255]); const got=await cfgGet(n); if(v===-32768||got===v||got===null) break; }
   if(save){ await send(path,0xEF); await cfgGet(n); cfgUnsaved.delete(n); } else cfgUnsaved.add(n); }
 async function cfgSet(n,v){ await cfgPut(n,v,true); }
@@ -1892,7 +1895,7 @@ async function lvRead(){
     $("#lvStatus").innerHTML='<span class="ok">read</span>';
   }catch(e){ $("#lvStatus").innerHTML=`<span class="err">${e.message}</span>`; }
 }
-async function lvWrite(save){
+async function lvWrite(save){ let chimeErr="";
   try{
     const cv=[0,1,2].map(k=>lvE("lvau_cap:"+k).checked?0:Math.max(0,Math.round(+lvE("lv_cap:"+k).value||0)));
     if(cv[0]&&cv[1]&&cv[1]>=cv[0]) throw new Error("stick touch “off” must be below “on”");
@@ -1902,14 +1905,14 @@ async function lvWrite(save){
     /* the chime only when it was read or chosen here (not the list's first entry over the setting) */
     if(lvE("lv_chime").dataset.ok){ try{ const w=+lvE("lv_chime").value;
       for(let a=0;a<4;a++){ await send("user/haptic_boot_level",0xEE,[w]); const got=await read("user/haptic_boot_level"); if(!got||!got.length||got[0]===w) break; }
-      if(save){ await send("user/haptic_boot_level",0xEF); await read("user/haptic_boot_level"); } }catch(e){} }
+      if(save){ await send("user/haptic_boot_level",0xEF); await read("user/haptic_boot_level"); } }catch(e){ chimeErr=e.message; } }
     for(const [,l] of LV) for(const [n] of l){
       if(n==="chime"||n.startsWith("cap:")) continue;
       const cb=lvE("lvau_"+n), inp=lvE("lv_"+n);
       if(!cb.checked&&inp.value==="") continue;
       await put(n,cb.checked?-32768:Math.round(+inp.value),save);
     }
-    $("#lvStatus").innerHTML=`<span class="ok">${save?"saved":"applied until power-off"}</span>`;
+    $("#lvStatus").innerHTML=`<span class="ok">${save?"saved":"applied until power-off"}</span>`+(chimeErr?`<span class="warn"> — power-on chime not written (${chimeErr}): try again</span>`:"");
   }catch(e){ $("#lvStatus").innerHTML=`<span class="err">${e.message}</span>`; }
 }
 
@@ -2012,7 +2015,8 @@ $("#gyAuto").onchange=e=>{ const b=prof[cur]; b[17]=(b[17]&~4)|(e.target.checked
   const toP=()=>{ const b=prof[cur]; gyToProfile(); setDirty(); gyFsrWarn(); $("#gyStatus").innerHTML=(b[17]&2)?'<span class="ok">in the profile — press Save to controller</span>'
     :'<span class="warn">in the profile, but “this profile uses its own gyro settings” is off: the controller keeps using the global gyro settings until you tick it. Then Save to controller.</span>'; };
   const crvG=async()=>{ try{ if(!await gyCrvSaveG()) $("#gyStatus").innerHTML='<span class="err">the curve did not read back the same — try again</span>'; }catch(e){ $("#gyStatus").innerHTML=`<span class="err">${e.message}</span>`; } };
-  $("#gyApply").onclick=async()=>{ if(gyScope()==="p") return toP(); await a(); await crvG(); };
+  $("#gyApply").onclick=async()=>{ if(gyScope()==="p") return toP(); const c=crvDirtyG; await a(); await crvG();
+    if(c&&!crvDirtyG&&/applied/.test($("#gyStatus").textContent)) $("#gyStatus").innerHTML='<span class="ok">applied until power-off — the curve is stored at once</span>'; };
   $("#gySave").onclick=async()=>{ if(gyScope()==="p") return toP(); await s2(); await crvG(); }; }
 
 /* ---- output monitor: what the remapper is sending right now ---- */
@@ -2100,11 +2104,14 @@ stCompute();
 $("#lvRead").onclick=lvRead; $("#lvApply").onclick=()=>lvWrite(false); $("#lvSave").onclick=()=>lvWrite(true);
 async function tool(op,path,msg){ try{ if(op===0xB5){ const b=new Uint8Array(63); b[0]=0xB5; await serial(()=>ctl().sendFeatureReport(1,b)); } else await send(path,op); $("#tStatus").innerHTML=`<span class="ok">${msg}</span>`; }catch(e){ $("#tStatus").innerHTML=`<span class="err">${e.message}</span>`; } }
 $("#tCal").onclick=()=>tool(0xB5,"","measuring — don't touch the controller for 2 s");
-$("#tFull").onclick=()=>tool(0xF0,"sc26re/gyro_full_cal","full calibration started — put the controller down and let go (about 15 s, chime when done)");
-$("#tReset").onclick=()=>{ if(confirm("Reset the gyro calibration to factory (dead bands off)?")) tool(0xF0,"sc26re/gyro_reset","gyro calibration reset"); };
-$("#tCalStart").onclick=async()=>{ await gyWrite(false); tool(0xF0,"sc26re/gm_cal_start","360° calibration armed — press the calibration button (or start turn)"); };
+$("#tFull").onclick=async()=>{ await tool(0xF0,"sc26re/gyro_full_cal","full calibration started — put the controller down and let go (about 15 s, chime when done)");
+  /* it sets the dead bands: show them, so a later Save does not put the old ones back */ setTimeout(()=>{ if(gyScope()!=="p") gyRead(); },17000); };
+$("#tReset").onclick=async()=>{ if(!confirm("Reset the gyro calibration to factory (dead bands off)?")) return; await tool(0xF0,"sc26re/gyro_reset","gyro calibration reset"); setTimeout(()=>{ if(gyScope()!=="p") gyRead(); },500); };
+$("#tCalStart").onclick=async()=>{ if(gyScope()!=="p") await gyWrite(false); /* profile scope: the form shows the profile's values, not the global ones */ tool(0xF0,"sc26re/gm_cal_start","360° calibration armed — press the calibration button (or start turn)"); };
 $("#tCalTurn").onclick=()=>tool(0xF0,"sc26re/gm_cal_turn","turning…");
-$("#tCalStop").onclick=async()=>{ await tool(0xF0,"sc26re/gm_cal_stop","saved"); setTimeout(gyRead,500); };
+$("#tCalStop").onclick=async()=>{ const pend=GY.some(([n])=>cfgUnsaved.has(n)||cfgUnsaved.has("gm_band_"+n.slice(4)+"_lo")||cfgUnsaved.has("gyro_band_"+n.slice(5)+"_lo"));
+  await tool(0xF0,"sc26re/gm_cal_stop",pend?"360° calibration saved — your other gyro changes are only applied until power-off: press Save to keep them":"360° calibration saved");
+  { const t=$("#tStatus").firstChild; if(pend&&t&&t.className==="ok") t.className="warn"; } setTimeout(()=>{ if(gyScope()!=="p") gyRead(); },500); };
 $("#tCalCancel").onclick=()=>tool(0xF0,"sc26re/gm_cal_cancel","cancelled");
 render();
 

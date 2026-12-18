@@ -1,8 +1,15 @@
-## SC26RE-1kHz Companion 1.7.0 for Windows and Linux
+## SC26RE-1kHz Companion 1.7.1 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing, and to **Wolv** for all the testing behind a Brook Wingman on the Switch.
 
-**New in 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
+**New in 1.7.1: remapper fixes (no new firmware needed)**
+- **Gyro & gyro mouse → Save now always stores.** It skipped every value that was the same as what the page had read from the controller. A value that was only applied (Apply, or set in an earlier connection) was then never stored, and it was gone after the next power-off. Gyro mouse settings set on the cable came back to the old ones after switching to the Puck.
+- **360° calibration:** it no longer says only "saved" when other gyro changes are still only applied (it tells you to press Save). In the Profile scope it no longer copies the profile's values into the global settings.
+- **Full calibration and Reset gyro calibration:** the Gyro tab shows the new dead bands afterwards, so a Save does not put the old ones back.
+- **Gyro curve:** Apply says that the curve is stored at once.
+- **Controller settings:** if the power-on chime cannot be written, the page says so instead of "saved".
+
+**From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
 - **Gyro mouse densify** (tray icon → Gyro mouse densify: Off, 1000, 2000 (recommended) or 4000 per second): while the app runs, the gyro mouse movement comes to the app instead of a mouse report, and the app moves the cursor in smaller steps at a steady rate. The total movement stays the same. It works over USB, the Puck and Bluetooth, for the remapper's gyro mouse and the Steam + View one; when the app is closed the controller sends mouse reports again (needs firmware v51.22).
 - For a problem report, start the app with the environment variable `SC26RE_DENSIFY_DIAG=1`: it writes `sc26re-densify-diag.txt` to Downloads and shows the densify counters in the tray tooltip.
 - Remapper: a new **Stock settings** tab. **STOCK CONTROLLER MODE** and single switches make the sticks, triggers, trackpads, grip sensors, stick touch, trackpad click and IMU work exactly as in Valve's firmware; there is also an optional **Stock report rate** (250/s). Stock IMU moved here from the Gyro tab (needs firmware v51.22).
