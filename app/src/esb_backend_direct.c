@@ -292,6 +292,20 @@ static void restart_rx(void)
 	prepare_rx();
 }
 
+/*
+ * Gyro mouse "666 (mouse priority)" over the Puck (v51.22): one payload at most every
+ * min_gap_cyc (1.5 ms), so two never reach the Puck within one of its 1 ms USB reads (it keeps
+ * only the newest: a mouse report replaced is movement lost). 0 = off. Set by transport_esb.c
+ * while gyro mouse movement is flowing.
+ */
+static volatile uint32_t min_gap_cyc;
+static uint32_t last_any_cyc;
+
+void valve_esb_backend_set_min_gap_us(uint32_t us)
+{
+	min_gap_cyc = us ? (uint32_t)k_us_to_cyc_ceil32(us) : 0U;
+}
+
 static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 {
 	k_spinlock_key_t key = k_spin_lock(&fifo_lock);
@@ -307,6 +321,11 @@ static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 		}
 		tx_hold_active = false;
 	}
+	if(min_gap_cyc != 0U && now - last_any_cyc < min_gap_cyc)
+	{
+		k_spin_unlock(&fifo_lock, key);
+		return false;
+	}
 	if(tx_count == 0)
 	{
 		if(fill_seq != fill_sent_seq &&
@@ -314,6 +333,7 @@ static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 		   now - last_fill_cyc >= (uint32_t)k_us_to_cyc_ceil32(ESB_PAD_FILL_MIN_US))
 		{
 			last_fill_cyc = now;
+			last_any_cyc = now;
 			*payload = fill_payload;
 			ack_fill_seq = fill_seq;
 			*fill = true;
@@ -323,6 +343,7 @@ static bool peek_tx_payload(struct valve_esb_payload *payload, bool *fill)
 	}
 
 	*payload = tx_fifo[tx_tail];
+	last_any_cyc = now;
 	if(tx_replaceable[tx_tail])
 	{
 		/* a pad state from the queue: the cached one is not newer */

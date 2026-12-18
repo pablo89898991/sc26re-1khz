@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 #include <errno.h>
+#include <stddef.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -19,6 +20,7 @@
 #include "valve_identity.h"
 #include "valve_settings.h"
 #include "hwtest.h"
+#include "sc26re_cfg.h"
 
 LOG_MODULE_REGISTER(transport_esb);
 
@@ -479,6 +481,26 @@ uint16_t transport_esb_xinput_sent(void)
 	return esb_xi_sent;
 }
 
+/*
+ * Gyro mouse "666 (mouse priority)" over the Puck (gm_rate_wl 666, v51.22). While its movement
+ * flows (a mouse report queued in the last MOUSE_FLOW_MS) the radio sends one payload per 1.5 ms
+ * at most (esb_backend_direct.c: the Puck keeps only the newest per 1 ms USB read), the mouse goes
+ * first, and the pad state takes a turn when its inputs changed (buttons, triggers, sticks,
+ * trackpads; not the motion data, which the gyro mouse keeps out of the pad report) or after
+ * PAD_KEEP_MS. The movement waiting meanwhile is merged, nothing is lost. Otherwise as before.
+ */
+#define MOUSE_PRIORITY_GAP_US 1500U
+#define MOUSE_FLOW_MS 20U
+#define PAD_KEEP_MS 50U
+static uint8_t pad_inputs_last[offsetof(struct controller_report, accel_x)];
+static bool pad_dirty;
+static uint32_t pad_included_ms, mouse_queued_ms;
+
+static bool mouse_priority(void)
+{
+	return sc26re_cfg_get(SC26RE_CFG_GM_RATE_WL) >= 666 && k_uptime_get_32() - mouse_queued_ms < MOUSE_FLOW_MS;
+}
+
 static void queue_latest_input(void)
 {
 	HWT_T(hwt_q);
@@ -532,11 +554,20 @@ static void queue_latest_input(void)
 	 * payload (one slot per ms) and keeps only the newest, so a second keyboard
 	 * or mouse report here (a key press and its release, a key and a click)
 	 * would be lost */
+	const bool prio = mouse_priority();
+	const bool pad_first = prio && latest_input_valid &&
+	                       (pad_dirty || k_uptime_get_32() - pad_included_ms >= PAD_KEEP_MS);
+
 	for(uint8_t i = 0; valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U; ++i)
 	{
 		const uint8_t queue_index = (input_report_queue_head + i) % ARRAY_SIZE(input_report_queue);
 		const struct esb_input_report_entry *entry = &input_report_queue[queue_index];
 		const uint8_t report_size = entry->len + 1U;
+
+		if(pad_first && entry->id == ESB_REPORT_40_ID && !entry->state)
+		{
+			break; /* movement only: after the pad (a click or a key never waits) */
+		}
 
 		if(payload.length + report_size + 2U > ESB_MAX_PAYLOAD_SIZE)
 		{
@@ -564,6 +595,8 @@ static void queue_latest_input(void)
 		memcpy(&payload.data[payload.length], &latest_input_42.data[1], latest_input_42.length - 1);
 		payload.length += latest_input_42.length - 1;
 		report_included = true;
+		pad_dirty = false;
+		pad_included_ms = k_uptime_get_32();
 	}
 	if(esb_xi_valid && (report_included || queued_reports_included != 0U))
 	{
@@ -611,6 +644,7 @@ static void queue_latest_input(void)
 	}
 	k_spin_unlock(&latest_input_lock, key);
 	HWT_ACC(HWT_ACC_ESB_QUEUE, hwt_q);
+	valve_esb_backend_set_min_gap_us(prio ? MOUSE_PRIORITY_GAP_US : 0U);
 	if(fill.length != 0U && atomic_get(&session_connected) != 0 && atomic_get(&bond_change_pending) == 0)
 	{
 		valve_esb_backend_set_fill_payload(&fill);
@@ -1526,6 +1560,11 @@ int transport_esb_send(const struct controller_report *report)
 	report = &dbg_report;
 #endif
 	build_input_payload(&input_42, ESB_REPORT_42_ID, ESB_REPORT_42_SIZE, sequence, report);
+	if(memcmp(report, pad_inputs_last, sizeof(pad_inputs_last)) != 0)
+	{
+		memcpy(pad_inputs_last, report, sizeof(pad_inputs_last));
+		pad_dirty = true;
+	}
 	latest_input_42 = input_42;
 	latest_input_valid = true;
 	k_spin_unlock(&latest_input_lock, key);
@@ -1590,6 +1629,7 @@ static int queue_input_report(uint8_t report_id, const uint8_t *data, size_t len
 				{
 					e->data[i] = (uint8_t)(int8_t)((int8_t)e->data[i] + (int8_t)data[i]);
 				}
+				mouse_queued_ms = k_uptime_get_32();
 				k_spin_unlock(&latest_input_lock, key);
 				return 0;
 			}
@@ -1613,6 +1653,10 @@ static int queue_input_report(uint8_t report_id, const uint8_t *data, size_t len
 	if(report_id == ESB_REPORT_40_ID)
 	{
 		last_mouse_buttons_queued = data[0];
+	}
+	if(report_id == ESB_REPORT_40_ID)
+	{
+		mouse_queued_ms = k_uptime_get_32();
 	}
 	state_queued += entry->state ? 1U : 0U;
 	input_report_queue_count++;

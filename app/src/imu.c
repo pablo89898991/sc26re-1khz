@@ -2351,11 +2351,15 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			/* steady cadence the Puck can pass on: a mouse report every
 			 * 1000/gm_rate_wl ms, movement in between is merged */
 			uint32_t now = (uint32_t)k_uptime_ticks();
+			int16_t rate = sc26re_cfg_get(SC26RE_CFG_GM_RATE_WL);
+			/* 666 (mouse priority, Puck only; Bluetooth stays at 500): movement queued on every
+			 * sample (merged while it waits) and the radio paces it, one payload per 1.5 ms
+			 * (transport_esb.c) */
+			bool every = rate >= 666 && transport_esb_connected();
 			/* a bit under the period, so the ~1 ms reads don't slip a cycle */
-			uint32_t period = k_us_to_ticks_floor32(
-			    1000000U / (uint32_t)MAX(sc26re_cfg_get(SC26RE_CFG_GM_RATE_WL), 125) - 300U);
+			uint32_t period = k_us_to_ticks_floor32(1000000U / (uint32_t)CLAMP(rate, 125, 500) - 300U);
 
-			if((imu_companion_active() || now - gm_wl_last >= period) && gyro_mouse_has_counts() &&
+			if((imu_companion_active() || every || now - gm_wl_last >= period) && gyro_mouse_has_counts() &&
 			   imu_send_mouse())
 			{
 				gm_wl_last = now;

@@ -95,6 +95,8 @@ int valve_esb_backend_write_latest_payload(const struct valve_esb_payload *paylo
 uint8_t valve_esb_backend_fixed_pending(void);
 /* the latest pad state, for an ACK that would otherwise go empty (sent once) */
 void valve_esb_backend_set_fill_payload(const struct valve_esb_payload *payload);
+/* at most one payload per us (0 = no limit): gyro mouse 666 over the Puck */
+void valve_esb_backend_set_min_gap_us(uint32_t us);
 void valve_esb_backend_clear_fill_payload(void);
 int valve_esb_backend_read_rx_payload(struct valve_esb_payload *payload);
 void valve_esb_backend_disable(void);
