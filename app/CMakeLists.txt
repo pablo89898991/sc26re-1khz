@@ -7,6 +7,10 @@ list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(steam_controller)
 
+# word-at-a-time memcpy / memmove / memset / memcmp in place of the toolchain's byte loops
+# (src/fast_mem.c); -O2 and no loop-to-call conversion, or they would call themselves
+target_sources(app PRIVATE src/fast_mem.c)
+set_source_files_properties(src/fast_mem.c PROPERTIES COMPILE_OPTIONS "-O2;-fno-tree-loop-distribute-patterns;-fno-builtin")
 target_sources(app PRIVATE
 	src/battery.c
 	src/calibration.c

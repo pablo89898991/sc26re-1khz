@@ -144,7 +144,7 @@ bool sc26re_cfg_initialised;
 /* registry id -> the entry that overrides it, -1 for none (the descs are constant: built once).
  * The report loop, the IMU and the trackpad threads read settings thousands of times a second;
  * searching all entries on every read took up to 30% of the processor (hwtest profiler, v51.22) */
-static int8_t registry_cfg[IBEX_SETTING_COUNT];
+int8_t sc26re_cfg_registry_map[IBEX_SETTING_COUNT]; /* entry + 1, 0 = none */
 
 static void ensure_init(void)
 {
@@ -152,13 +152,12 @@ static void ensure_init(void)
 	{
 		return;
 	}
-	memset(registry_cfg, -1, sizeof(registry_cfg));
 	for(size_t i = 0; i < SC26RE_CFG_COUNT; ++i)
 	{
 		sc26re_cfg_values[i] = descs[i].def;
-		if(descs[i].registry_id < IBEX_SETTING_COUNT && registry_cfg[descs[i].registry_id] < 0)
+		if(descs[i].registry_id < IBEX_SETTING_COUNT && sc26re_cfg_registry_map[descs[i].registry_id] == 0)
 		{
-			registry_cfg[descs[i].registry_id] = (int8_t)i;
+			sc26re_cfg_registry_map[descs[i].registry_id] = (int8_t)(i + 1);
 		}
 	}
 	sc26re_cfg_initialised = true;
@@ -192,7 +191,7 @@ bool sc26re_cfg_registry_override(uint8_t registry_id, int16_t *value)
 {
 	ensure_init();
 
-	int i = registry_id < IBEX_SETTING_COUNT ? registry_cfg[registry_id] : -1;
+	int i = registry_id < IBEX_SETTING_COUNT ? sc26re_cfg_registry_map[registry_id] - 1 : -1;
 
 	if(i < 0 || sc26re_cfg_values[i] == SC26RE_CFG_AUTO)
 	{

@@ -42,7 +42,27 @@ typedef void (*ibex_setting_changed_cb_t)(uint8_t id, int16_t value);
 void ibex_settings_registry_init(void);
 void ibex_settings_registry_reset_defaults(void);
 
-bool ibex_setting_get(uint8_t id, int16_t *value);
+/* the values (ibex_settings_registry.c) and, per id, whether an sc26re setting may override it
+ * (sc26re_cfg.c): ibex_setting_get is read thousands of times a second by the report loop, the
+ * IMU and the trackpad threads, so it is inline (v51.22) */
+extern int16_t ibex_setting_values[];
+extern int8_t sc26re_cfg_registry_map[]; /* registry id -> sc26re entry + 1, 0 = none */
+bool sc26re_cfg_registry_override(uint8_t registry_id, int16_t *value);
+
+static inline bool ibex_setting_get(uint8_t id, int16_t *value)
+{
+	if(id >= IBEX_SETTING_COUNT)
+	{
+		return false;
+	}
+	/* one aligned int16_t: a single load, no lock needed (writes take the registry's mutex) */
+	*value = ((volatile const int16_t *)ibex_setting_values)[id];
+	if(sc26re_cfg_registry_map[id] != 0)
+	{
+		(void)sc26re_cfg_registry_override(id, value);
+	}
+	return true;
+}
 bool ibex_setting_get_meta(uint8_t id, enum ibex_setting_kind kind, int16_t *value);
 const char *ibex_setting_name(uint8_t id);
 const char *ibex_setting_name_source(uint8_t id);

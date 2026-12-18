@@ -1482,7 +1482,7 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	};
 }
 
-static void olympus_process_sensor_payload(const uint8_t *payload)
+static __noinline void olympus_process_sensor_payload(const uint8_t *payload)
 {
 	int16_t values[OLYMPUS_SENSOR_PAYLOAD_SIZE / sizeof(int16_t)];
 	struct controller_report next = { 0 };
