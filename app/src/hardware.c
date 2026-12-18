@@ -226,7 +226,9 @@ void hardware_read_report(struct controller_report *report)
 {
 	memset(report, 0, sizeof(*report));
 
+	HWT_T(hwt_h);
 	report->buttons = hardware_read_buttons();
+	HWT_ACC_NEXT(HWT_ACC_BUTTONS, hwt_h);
 	HWT_SEG(HWT_SEG_BUTTONS);
 
 	int err = imu_read_report(report);
@@ -243,12 +245,14 @@ void hardware_read_report(struct controller_report *report)
 #if CONFIG_IBEX_IMU_DEBUG_IN_QUAT
 	uint32_t scan_t0 = k_cycle_get_32();
 #endif
+	HWT_ACC_NEXT(HWT_ACC_N, hwt_h); /* restart the clock (slot out of range: not counted) */
 #if CONFIG_IBEX_ANALOG_INPUTS
 	if(analog_read_report(report) != 0)
 	{
 		LOG_WRN("Ibex analog scan failed");
 	}
 #endif
+	HWT_ACC(HWT_ACC_ANALOG, hwt_h);
 
 	HWT_SEG(HWT_SEG_ANALOG);
 #if CONFIG_IBEX_OLYMPUS

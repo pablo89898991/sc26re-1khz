@@ -372,7 +372,7 @@ static void start_tx_payload(const struct valve_esb_payload *payload)
 	nrf_radio_task_trigger(NRF_RADIO, NRF_RADIO_TASK_TXEN);
 }
 
-static void radio_isr(const void *arg)
+static void radio_isr_body(const void *arg)
 {
 	struct valve_esb_payload ack_payload = { 0 };
 	uint8_t rx_s1;
@@ -511,6 +511,15 @@ static void radio_isr(const void *arg)
 	{
 		signal_event(VALVE_ESB_EVENT_RX_RECEIVED);
 	}
+}
+
+static void radio_isr(const void *arg)
+{
+	HWT_T(hwt_r);
+
+	radio_isr_body(arg);
+	HWT_ACC(HWT_ACC_RADIO_ISR, hwt_r);
+
 }
 
 int valve_esb_backend_init(const struct valve_esb_backend_config *config)

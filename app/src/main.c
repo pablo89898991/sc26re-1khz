@@ -940,12 +940,14 @@ int main(void)
 			uint32_t perf_c2 = k_cycle_get_32();
 #endif
 			HWT_SEG(HWT_SEG_PRE);
+			HWT_T(hwt_m);
 			remap_process(&current, remap_last_us ? (float)(remap_now_us - remap_last_us) * 1e-6f : 0.001f);
 #ifdef CONFIG_IBEX_HWTEST
 			/* loop timing for sc26re/perf: the wait + scan, the remapper pass */
 			hwtest_perf(k_cyc_to_us_floor32(perf_c1 - perf_c0), k_cyc_to_us_floor32(k_cycle_get_32() - perf_c2),
 			            (uint32_t)(remap_now_us - remap_last_us));
 #endif
+			HWT_ACC(HWT_ACC_REMAP, hwt_m);
 			HWT_SEG(HWT_SEG_REMAP);
 			remap_last_us = remap_now_us;
 			gyro_mouse_joystick(&current);
@@ -1054,9 +1056,14 @@ int main(void)
 			HWT_SEG(HWT_SEG_SEND);
 		}
 		/* OFW sends the full state before waking lizard input processing. */
-		if(!remap_enabled())
 		{
-			lizard_update(&current);
+			HWT_T(hwt_l);
+
+			if(!remap_enabled())
+			{
+				lizard_update(&current);
+			}
+			HWT_ACC(HWT_ACC_LIZARD, hwt_l);
 		}
 		HWT_SEG(HWT_SEG_LIZARD);
 

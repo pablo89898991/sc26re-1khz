@@ -2074,6 +2074,7 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 		{
 			continue;
 		}
+		HWT_T(hwt_i);
 		{
 			/* gyro rate and operating mode in the sensor (Live settings). Mode 0 high-accuracy
 			 * ODR (HAODR set 1: 2000 / 4000 / 8000 Hz, the default), 1 high-performance (1920 /
@@ -2243,11 +2244,13 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 		/* gyro X/Y/Z then accel X/Y/Z, little endian; BDU keeps each pair coherent */
 		uint32_t c0 = k_cycle_get_32();
 
+		HWT_ACC_NEXT(HWT_ACC_IMU_PRE, hwt_i);
 		if(imu_reg_read(IMU_REG_OUTX_L_G, raw, sizeof(raw)) != 0)
 		{
 			atomic_inc(&imu_fast_errors);
 			continue;
 		}
+		HWT_ACC_NEXT(HWT_ACC_IMU_READ, hwt_i);
 		{
 			uint32_t us = k_cyc_to_us_floor32(k_cycle_get_32() - c0);
 			k_spinlock_key_t key = k_spin_lock(&imu_stats_lock);
@@ -2300,6 +2303,7 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			gyro_mouse_gravity(ga);
 		}
 		k_mutex_unlock(&imu_io_lock);
+		HWT_ACC_NEXT(HWT_ACC_IMU_PROC, hwt_i);
 		{
 			/* gyro as mouse: feed every sample (also handles its button chords) */
 			struct controller_report st;
@@ -2313,6 +2317,7 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			                gm_last_us ? (float)(now_us - gm_last_us) * 1e-6f : 0.001f);
 			gm_last_us = now_us;
 		}
+		HWT_ACC_NEXT(HWT_ACC_IMU_GM, hwt_i);
 		if(transport_usb_state_reports_allowed() && imu_paces_usb() &&
 		   sc26re_cfg_get(SC26RE_CFG_REPORT_RATE) >= 1000 && sc26re_cfg_get(SC26RE_CFG_RATE_STOCK) != 1)
 		{
@@ -2359,6 +2364,7 @@ static void imu_fast_thread_main(void *arg1, void *arg2, void *arg3)
 			}
 			hardware_signal_input_changed();
 		}
+		HWT_ACC(HWT_ACC_IMU_OUT, hwt_i);
 	}
 }
 #else

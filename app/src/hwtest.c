@@ -377,7 +377,7 @@ void hwtest_seg(int i)
 /* sampling profiler (hwtest builds): every ~1.013 ms (off the 1 ms loops' phase) the program
  * counter of the interrupted thread, from its exception frame on the process stack */
 #include <cmsis_core.h>
-#define PROF_N 128
+#define PROF_N 32
 static uint32_t prof_pc[PROF_N];
 static volatile uint16_t prof_n;
 static volatile bool prof_on;
@@ -394,6 +394,17 @@ static void prof_tick(struct k_timer *t)
 }
 static K_TIMER_DEFINE(prof_timer, prof_tick, NULL);
 #endif
+
+static uint32_t acc_cyc[HWT_ACC_N], acc_cnt[HWT_ACC_N];
+
+void hwtest_acc(int slot, uint32_t cycles)
+{
+	if(slot >= 0 && slot < HWT_ACC_N)
+	{
+		acc_cyc[slot] += cycles; /* wraps: the page takes differences */
+		acc_cnt[slot]++;
+	}
+}
 
 static uint32_t tp_frames;
 static uint64_t tp_read_cyc, tp_proc_cyc;
@@ -459,6 +470,25 @@ bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 		return true;
 	}
 #endif
+	if(strncmp(path, "sc26re/acc/", 11) == 0 && capacity >= 56)
+	{
+		/* page p: slots 7p..7p+6, each DWT cycles then calls (le32, wrap), since power-on */
+		int pg = atoi(path + 11);
+
+		memset(buf, 0, 56);
+		for(int i = 0; i < 7; ++i)
+		{
+			int sl = pg * 7 + i;
+
+			if(sl < HWT_ACC_N)
+			{
+				sys_put_le32(acc_cyc[sl], &buf[8 * i]);
+				sys_put_le32(acc_cnt[sl], &buf[8 * i + 4]);
+			}
+		}
+		*len = 56;
+		return true;
+	}
 	if(strcmp(path, "sc26re/tptime") == 0 && capacity >= 20)
 	{
 		/* trackpad frames processed, then the I2C read and the processing in DWT cycles

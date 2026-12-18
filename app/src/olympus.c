@@ -1503,6 +1503,7 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 		values[i] = sys_get_le16(&payload[i * sizeof(int16_t)]);
 	}
 	olympus_on_battery = !olympus_charger_detected();
+	HWT_T(hwt_o);
 
 	/*
 	 * Stock Olympus routes the two grip-sense scalar results between the
@@ -1514,6 +1515,7 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 	decode_pad(&right_pad, &values[16], &values[24], values[32], values[36], values[34], true,
 	           &right_x, &right_y, &right_pressure, &right_touched, &right_stick_touched,
 	           &right_clicked, &right_grip_touched, &debug.right);
+	HWT_ACC_NEXT(HWT_ACC_TP_DECODE, hwt_o);
 	click_suppress_mask = registry_setting_or_default(IBEX_SETTING_OLYMPUS_CLICK_SUPPRESS_MASK, 3);
 	/* stock pressure click (0x1c860): reported only with a touch (sc26re keeps it without one) */
 	if(sc26re_cfg_get(SC26RE_CFG_PCLICK_STOCK) == 1)
@@ -1620,6 +1622,7 @@ static void olympus_process_sensor_payload(const uint8_t *payload)
 	olympus_debug = debug;
 	k_mutex_unlock(&olympus_report_mutex);
 	hardware_signal_input_changed();
+	HWT_ACC(HWT_ACC_TP_REST, hwt_o);
 }
 
 static void olympus_invalidate_report(void)

@@ -18,6 +18,7 @@
 #include "valve_feature.h"
 #include "valve_identity.h"
 #include "valve_settings.h"
+#include "hwtest.h"
 
 LOG_MODULE_REGISTER(transport_esb);
 
@@ -480,6 +481,7 @@ uint16_t transport_esb_xinput_sent(void)
 
 static void queue_latest_input(void)
 {
+	HWT_T(hwt_q);
 	struct valve_esb_payload payload;
 	k_spinlock_key_t key;
 	size_t feature_len;
@@ -608,6 +610,7 @@ static void queue_latest_input(void)
 		fill.length += latest_input_42.length - 1;
 	}
 	k_spin_unlock(&latest_input_lock, key);
+	HWT_ACC(HWT_ACC_ESB_QUEUE, hwt_q);
 	if(fill.length != 0U && atomic_get(&session_connected) != 0 && atomic_get(&bond_change_pending) == 0)
 	{
 		valve_esb_backend_set_fill_payload(&fill);
@@ -1477,6 +1480,7 @@ static void build_input_payload(struct valve_esb_payload *payload, uint8_t repor
 
 int transport_esb_send(const struct controller_report *report)
 {
+	HWT_T(hwt_s);
 	struct valve_esb_payload input_42;
 	k_spinlock_key_t key;
 	uint8_t sequence;
@@ -1528,6 +1532,7 @@ int transport_esb_send(const struct controller_report *report)
 	/* As in OFW, a full-state report builds one F1 and then drains reports
 	 * queued by lizard processing of the preceding input sample. */
 	queue_latest_input();
+	HWT_ACC(HWT_ACC_ESB_SEND, hwt_s);
 
 	return 0;
 }
