@@ -1668,6 +1668,9 @@ static int olympus_read_frame(void)
 #if CONFIG_IBEX_OLYMPUS_TIMING_IN_QUAT
 	uint32_t t0 = k_cycle_get_32(), irq = tm_irq_cyc;
 #endif
+#ifdef CONFIG_IBEX_HWTEST
+	uint32_t hw_t0 = hwtest_dwt();
+#endif
 #if CONFIG_IBEX_OLYMPUS_SINGLE_READ
 	/*
 	 * Each read restarts at the frame header, so fetch header + the usual sensor
@@ -1692,7 +1695,13 @@ static int olympus_read_frame(void)
 #if CONFIG_IBEX_OLYMPUS_DEBUG_IN_QUAT
 		atomic_inc(&dbg_sensor);
 #endif
+#ifdef CONFIG_IBEX_HWTEST
+		uint32_t hw_t1 = hwtest_dwt();
+#endif
 		olympus_process_sensor_payload(&frame[5]);
+#ifdef CONFIG_IBEX_HWTEST
+		hwtest_tp(hw_t1 - hw_t0, hwtest_dwt() - hw_t1);
+#endif
 #if CONFIG_IBEX_OLYMPUS_TIMING_IN_QUAT
 		{
 			uint32_t t2 = k_cycle_get_32();

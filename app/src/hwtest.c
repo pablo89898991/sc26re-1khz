@@ -373,6 +373,16 @@ void hwtest_seg(int i)
 #endif
 }
 
+static uint32_t tp_frames;
+static uint64_t tp_read_cyc, tp_proc_cyc;
+
+void hwtest_tp(uint32_t read_cyc, uint32_t proc_cyc)
+{
+	tp_frames++;
+	tp_read_cyc += read_cyc;
+	tp_proc_cyc += proc_cyc;
+}
+
 static struct
 {
 	const char *name;
@@ -392,6 +402,16 @@ void hwtest_thread(const char *name, struct k_thread *t)
 
 bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 {
+	if(strcmp(path, "sc26re/tptime") == 0 && capacity >= 20)
+	{
+		/* trackpad frames processed, then the I2C read and the processing in DWT cycles
+		 * (le64 each), since power-on */
+		sys_put_le32(tp_frames, &buf[0]);
+		sys_put_le64(tp_read_cyc, &buf[4]);
+		sys_put_le64(tp_proc_cyc, &buf[12]);
+		*len = 20;
+		return true;
+	}
 #if !defined(SC26RE_SIM) && defined(CONFIG_THREAD_RUNTIME_STATS)
 	if(strncmp(path, "sc26re/tusage/", 14) == 0 && capacity >= 20)
 	{

@@ -66,6 +66,8 @@ void hwtest_seg(int i);
 #else
 #define HWT_SEG(i) ((void)0)
 #endif
+/* a trackpad frame: DWT cycles in the I2C read and in its processing (sc26re/tptime) */
+void hwtest_tp(uint32_t read_cyc, uint32_t proc_cyc);
 /* threads whose CPU time sc26re/tusage/<n> reports (hwtest builds with CONFIG_THREAD_RUNTIME_STATS) */
 struct k_thread;
 void hwtest_thread(const char *name, struct k_thread *t);
