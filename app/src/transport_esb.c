@@ -492,9 +492,59 @@ uint16_t transport_esb_xinput_sent(void)
 #define MOUSE_PRIORITY_GAP_US 1500U
 #define MOUSE_FLOW_MS 20U
 #define PAD_KEEP_MS 50U
-static uint8_t pad_inputs_last[offsetof(struct controller_report, accel_x)];
-static bool pad_dirty;
+#define PAD_ANALOG_MS 8U      /* a moved stick / trigger / finger: the pad at 125/s at most */
+#define PAD_ANALOG_STEP 1024  /* ~3 % of full scale: more than the sensors' noise at rest */
+#define PAD_PRESSURE_STEP 512
+/* the pad's inputs (all fields before the motion data): in the newest report and in the last
+ * one that went out; a difference in noise alone (ADC, trackpad) must not count as a change */
+struct pad_inputs
+{
+	uint32_t buttons;
+	int16_t trigger_left, trigger_right;
+	int16_t stick_left_x, stick_left_y, stick_right_x, stick_right_y;
+	int16_t touchpad_left_x, touchpad_left_y;
+	uint16_t touchpad_left_pressure;
+	int16_t touchpad_right_x, touchpad_right_y;
+	uint16_t touchpad_right_pressure;
+} __packed;
+BUILD_ASSERT(sizeof(struct pad_inputs) == offsetof(struct controller_report, accel_x),
+             "pad_inputs: the fields of controller_report before the motion data");
+static struct pad_inputs pad_cur, pad_sent;
 static uint32_t pad_included_ms, mouse_queued_ms;
+
+static bool pad_far(int a, int b, int step)
+{
+	return a - b > step || b - a > step;
+}
+
+/* 2: buttons changed (the pad now), 1: an analog input moved, 0: nothing that matters */
+static int pad_change(void)
+{
+	const struct pad_inputs *c = &pad_cur, *o = &pad_sent;
+
+	if(c->buttons != o->buttons)
+	{
+		return 2;
+	}
+	if(pad_far(c->trigger_left, o->trigger_left, PAD_ANALOG_STEP) ||
+	   pad_far(c->trigger_right, o->trigger_right, PAD_ANALOG_STEP) ||
+	   pad_far(c->stick_left_x, o->stick_left_x, PAD_ANALOG_STEP) ||
+	   pad_far(c->stick_left_y, o->stick_left_y, PAD_ANALOG_STEP) ||
+	   pad_far(c->stick_right_x, o->stick_right_x, PAD_ANALOG_STEP) ||
+	   pad_far(c->stick_right_y, o->stick_right_y, PAD_ANALOG_STEP) ||
+	   pad_far(c->touchpad_left_x, o->touchpad_left_x, PAD_ANALOG_STEP) ||
+	   pad_far(c->touchpad_left_y, o->touchpad_left_y, PAD_ANALOG_STEP) ||
+	   pad_far(c->touchpad_right_x, o->touchpad_right_x, PAD_ANALOG_STEP) ||
+	   pad_far(c->touchpad_right_y, o->touchpad_right_y, PAD_ANALOG_STEP) ||
+	   pad_far(c->touchpad_left_pressure, o->touchpad_left_pressure, PAD_PRESSURE_STEP) ||
+	   pad_far(c->touchpad_right_pressure, o->touchpad_right_pressure, PAD_PRESSURE_STEP) ||
+	   (c->touchpad_left_pressure == 0) != (o->touchpad_left_pressure == 0) ||
+	   (c->touchpad_right_pressure == 0) != (o->touchpad_right_pressure == 0))
+	{
+		return 1;
+	}
+	return 0;
+}
 
 static bool mouse_priority(void)
 {
@@ -555,8 +605,14 @@ static void queue_latest_input(void)
 	 * or mouse report here (a key press and its release, a key and a click)
 	 * would be lost */
 	const bool prio = mouse_priority();
-	const bool pad_first = prio && latest_input_valid &&
-	                       (pad_dirty || k_uptime_get_32() - pad_included_ms >= PAD_KEEP_MS);
+	bool pad_first = false;
+	if(prio && latest_input_valid)
+	{
+		const uint32_t since = k_uptime_get_32() - pad_included_ms;
+		const int ch = pad_change();
+
+		pad_first = ch == 2 || (ch == 1 && since >= PAD_ANALOG_MS) || since >= PAD_KEEP_MS;
+	}
 
 	for(uint8_t i = 0; valve_esb_backend_fixed_pending() == 0U && i < input_report_queue_count && i < 1U; ++i)
 	{
@@ -595,7 +651,7 @@ static void queue_latest_input(void)
 		memcpy(&payload.data[payload.length], &latest_input_42.data[1], latest_input_42.length - 1);
 		payload.length += latest_input_42.length - 1;
 		report_included = true;
-		pad_dirty = false;
+		pad_sent = pad_cur;
 		pad_included_ms = k_uptime_get_32();
 	}
 	if(esb_xi_valid && (report_included || queued_reports_included != 0U))
@@ -1560,11 +1616,7 @@ int transport_esb_send(const struct controller_report *report)
 	report = &dbg_report;
 #endif
 	build_input_payload(&input_42, ESB_REPORT_42_ID, ESB_REPORT_42_SIZE, sequence, report);
-	if(memcmp(report, pad_inputs_last, sizeof(pad_inputs_last)) != 0)
-	{
-		memcpy(pad_inputs_last, report, sizeof(pad_inputs_last));
-		pad_dirty = true;
-	}
+	memcpy(&pad_cur, report, sizeof(pad_cur));
 	latest_input_42 = input_42;
 	latest_input_valid = true;
 	k_spin_unlock(&latest_input_lock, key);
