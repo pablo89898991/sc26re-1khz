@@ -12,6 +12,7 @@
 #include <zephyr/sys/util.h>
 
 #include "esb_backend.h"
+#include "hwtest.h"
 
 LOG_MODULE_REGISTER(esb_backend_direct);
 
@@ -221,6 +222,7 @@ static void ensure_event_thread_started(void)
 	k_thread_create(&event_thread, event_thread_stack, K_THREAD_STACK_SIZEOF(event_thread_stack),
 	                event_thread_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(ESB_EVENT_THREAD_PRIORITY),
 	                0, K_NO_WAIT);
+	HWT_THREAD("esb_evt", &event_thread);
 	k_thread_name_set(&event_thread, "esb_events");
 	event_thread_started = true;
 }

@@ -18,6 +18,7 @@
 
 #include "haptics.h"
 #include "haptics_waveforms.h"
+#include "hwtest.h"
 
 LOG_MODULE_DECLARE(haptics);
 
@@ -1863,10 +1864,12 @@ int haptics_backend_init(void)
 		                K_THREAD_STACK_SIZEOF(haptics_primary_stack), haptics_primary_thread_main,
 		                NULL, NULL, NULL, K_PRIO_PREEMPT(IBEX_HAPTICS_THREAD_PRIORITY), K_FP_REGS,
 		                K_NO_WAIT);
+		HWT_THREAD("hapt_pw1", &haptics_primary_thread);
 		k_thread_create(&haptics_secondary_thread, haptics_secondary_stack,
 		                K_THREAD_STACK_SIZEOF(haptics_secondary_stack),
 		                haptics_secondary_thread_main, NULL, NULL, NULL,
 		                K_PRIO_PREEMPT(IBEX_HAPTICS_THREAD_PRIORITY), K_FP_REGS, K_NO_WAIT);
+		HWT_THREAD("hapt_pw2", &haptics_secondary_thread);
 	}
 
 	return 0;

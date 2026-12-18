@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Hardware test of the remapper: see hwtest.h. Also built into the simulator. */
+#include <stdlib.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -372,8 +373,80 @@ void hwtest_seg(int i)
 #endif
 }
 
+static struct
+{
+	const char *name;
+	struct k_thread *t;
+} hwt_threads[14];
+static int hwt_thread_n;
+
+void hwtest_thread(const char *name, struct k_thread *t)
+{
+	if(hwt_thread_n < (int)ARRAY_SIZE(hwt_threads))
+	{
+		hwt_threads[hwt_thread_n].name = name;
+		hwt_threads[hwt_thread_n].t = t;
+		hwt_thread_n++;
+	}
+}
+
 bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 {
+#if !defined(SC26RE_SIM) && defined(CONFIG_THREAD_RUNTIME_STATS)
+	if(strncmp(path, "sc26re/tusage/", 14) == 0 && capacity >= 20)
+	{
+		/* n < 90: the n-th registered thread; 90 main, 91 system work queue; 99 all threads and
+		 * idle. Cycles run (le64), then the name (8 bytes) or for 99 the idle cycles (le64) */
+		int want = atoi(path + 14);
+		k_thread_runtime_stats_t st;
+		struct k_thread *t = NULL;
+		const char *name = "";
+
+		memset(buf, 0, 20);
+		if(want == 99)
+		{
+			if(k_thread_runtime_stats_all_get(&st) == 0)
+			{
+				sys_put_le64(st.execution_cycles, &buf[0]);
+#ifdef CONFIG_SCHED_THREAD_USAGE_ALL
+				sys_put_le64(st.idle_cycles, &buf[8]);
+#endif
+				*len = 20;
+			}
+			else
+			{
+				*len = 0;
+			}
+			return true;
+		}
+		if(want == 90)
+		{
+			extern struct k_thread z_main_thread;
+
+			t = &z_main_thread;
+			name = "main";
+		}
+		else if(want == 91)
+		{
+			t = &k_sys_work_q.thread;
+			name = "sysworkq";
+		}
+		else if(want >= 0 && want < hwt_thread_n)
+		{
+			t = hwt_threads[want].t;
+			name = hwt_threads[want].name;
+		}
+		if(t == NULL || k_thread_runtime_stats_get(t, &st) != 0)
+		{
+			*len = 0;
+			return true;
+		}
+		sys_put_le64(st.execution_cycles, &buf[0]);
+		strncpy((char *)&buf[8], name, 8);
+		*len = 20;
+		return true;
+	}
+#endif
 #ifndef SC26RE_SIM
 	if(strcmp(path, "sc26re/perf3") == 0 && capacity >= 4 + 4 * HWT_SEG_N)
 	{

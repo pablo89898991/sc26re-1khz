@@ -26,6 +26,7 @@
 #include "olympus_config.h"
 #include "puck_interface.h"
 #include "sc26re_cfg.h"
+#include "hwtest.h"
 
 LOG_MODULE_REGISTER(olympus);
 
@@ -2003,6 +2004,7 @@ int olympus_init(void)
 	k_thread_create(&olympus_thread, olympus_thread_stack,
 	                K_THREAD_STACK_SIZEOF(olympus_thread_stack), olympus_thread_entry, NULL, NULL,
 	                NULL, CONFIG_IBEX_OLYMPUS_THREAD_PRIORITY, 0, K_NO_WAIT);
+	HWT_THREAD("olympus", &olympus_thread);
 	k_thread_name_set(&olympus_thread, "olympus");
 	atomic_set(&olympus_ready, 1);
 	LOG_INF("Olympus configured at I2C address 0x%02x", olympus_i2c.addr);

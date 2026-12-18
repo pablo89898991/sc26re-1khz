@@ -66,6 +66,14 @@ void hwtest_seg(int i);
 #else
 #define HWT_SEG(i) ((void)0)
 #endif
+/* threads whose CPU time sc26re/tusage/<n> reports (hwtest builds with CONFIG_THREAD_RUNTIME_STATS) */
+struct k_thread;
+void hwtest_thread(const char *name, struct k_thread *t);
+#ifdef CONFIG_IBEX_HWTEST
+#define HWT_THREAD(name, t) hwtest_thread(name, t)
+#else
+#define HWT_THREAD(name, t) ((void)0)
+#endif
 uint32_t hwtest_dwt(void);
 
 void hwtest_buffer_lost(void);

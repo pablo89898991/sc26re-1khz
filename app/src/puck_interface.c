@@ -20,6 +20,7 @@
 #include "triton_state_report.h"
 #include "valve_feature.h"
 #include "valve_identity.h"
+#include "hwtest.h"
 
 LOG_MODULE_REGISTER(puck_interface);
 
@@ -395,6 +396,7 @@ int puck_interface_init(void)
 
 	k_thread_create(&puck_thread, puck_thread_stack, K_THREAD_STACK_SIZEOF(puck_thread_stack),
 	                puck_thread_entry, NULL, NULL, NULL, PUCK_THREAD_PRIORITY, 0, K_NO_WAIT);
+	HWT_THREAD("puck", &puck_thread);
 	k_thread_name_set(&puck_thread, "puck_uart");
 
 	return 0;

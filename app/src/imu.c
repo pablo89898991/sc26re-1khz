@@ -1098,6 +1098,7 @@ int imu_init(void)
 		k_thread_create(&imu_stream_thread, imu_stream_stack,
 		                K_THREAD_STACK_SIZEOF(imu_stream_stack), imu_stream_thread_main, NULL, NULL,
 		                NULL, K_PRIO_PREEMPT(IMU_STREAM_THREAD_PRIORITY), K_FP_REGS, K_NO_WAIT);
+		HWT_THREAD("imu_strm", &imu_stream_thread);
 		(void)k_thread_name_set(&imu_stream_thread, "imu_stream");
 		if(!imu_stock)
 		{
@@ -1105,6 +1106,7 @@ int imu_init(void)
 			k_thread_create(&imu_fast_thread, imu_fast_stack, K_THREAD_STACK_SIZEOF(imu_fast_stack),
 			                imu_fast_thread_main, NULL, NULL, NULL,
 			                K_PRIO_PREEMPT(IMU_FAST_THREAD_PRIORITY), K_FP_REGS, K_NO_WAIT);
+			HWT_THREAD("imu_fast", &imu_fast_thread);
 			(void)k_thread_name_set(&imu_fast_thread, "imu_fast");
 		}
 	}

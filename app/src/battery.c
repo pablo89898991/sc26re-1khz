@@ -11,6 +11,7 @@
 #include "analog.h"
 #include "battery.h"
 #include "calibration.h"
+#include "hwtest.h"
 
 #if CONFIG_IBEX_BATTERY
 
@@ -923,6 +924,7 @@ int battery_init(void)
 
 	k_thread_create(&battery_thread, battery_stack, K_THREAD_STACK_SIZEOF(battery_stack),
 	                battery_thread_entry, NULL, NULL, NULL, K_PRIO_COOP(10), 0, K_NO_WAIT);
+	HWT_THREAD("battery", &battery_thread);
 	k_thread_name_set(&battery_thread, "battery");
 	return 0;
 }

@@ -17,6 +17,7 @@
 #include "valve_settings.h"
 #include "ibex_settings_registry.h"
 #include "sdl/controller_structs.h"
+#include "hwtest.h"
 
 LOG_MODULE_REGISTER(haptics);
 
@@ -540,10 +541,12 @@ int haptics_init(void)
 		k_thread_create(&haptics_thread, haptics_stack, K_THREAD_STACK_SIZEOF(haptics_stack),
 		                haptics_thread_main, &haptics_msgq, NULL, NULL,
 		                K_PRIO_PREEMPT(HAPTICS_THREAD_PRIORITY), K_FP_REGS, K_NO_WAIT);
+		HWT_THREAD("hapt", &haptics_thread);
 		k_thread_create(&haptics_pcm_thread, haptics_pcm_stack,
 		                K_THREAD_STACK_SIZEOF(haptics_pcm_stack), haptics_thread_main,
 		                &haptics_pcm_msgq, NULL, NULL, K_PRIO_PREEMPT(HAPTICS_THREAD_PRIORITY),
 		                K_FP_REGS, K_NO_WAIT);
+		HWT_THREAD("hapt_pcm", &haptics_pcm_thread);
 	}
 	if(atomic_cas(&haptics_script_work_ready, 0, 1))
 	{
