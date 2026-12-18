@@ -698,11 +698,13 @@ function wireShift(g){
   if(!$("#shb")) return;
   $("#shb").value=String(shBtn(g));
   $("#shb").onchange=e=>{ const v=+e.target.value, b=prof[cur], o=shOff(g), was=b[o]; b[o]=v;
-    if(v&&!was){ b[o+1]=b[16]; if(g===1) b[DPAD_HAP+1]=b[DPAD_HAP]; if(g>=1&&g<=5) b.copyWithin(dgOffL(g===1?0:g-1,1),dgOffL(g===1?0:g-1,0),dgOffL(g===1?0:g-1,0)+4); if(g>=2&&g<=5){ const an=["ls","rs","lp","rp"][g-2], x=SCLICK_SRC[g-2]; b.copyWithin(o+2,aOffL(an,0),aOffL(an,0)+18);
+    if(v&&!was){ b[o+1]=b[16]; if(g===1) b[DPAD_HAP+1]=b[DPAD_HAP]; if(g>=1&&g<=5) b.copyWithin(dgOffL(g===1?0:g-1,1),dgOffL(g===1?0:g-1,0),dgOffL(g===1?0:g-1,0)+4); if(g>=2&&g<=5){ const an=["ls","rs","lp","rp"][g-2], x=SCLICK_SRC[g-2]; b.copyWithin(o+2,aOffL(an,0),aOffL(an,0)+18); b.copyWithin(anxOffL(an,1),anxOffL(an,0),anxOffL(an,0)+12); /* and its extras (scale, edge spin, slices, region, flick haptics) */
       b.copyWithin(bOffL(x,1),bOffL(x,0),bOffL(x,0)+14); b.copyWithin(btOffL(x,1),btOffL(x,0),btOffL(x,0)+6); } layer=1; }
     if(!v) layer=0; setDirty(); render(); };
 }
-function gridSvg(j){ const g=k=>S16(22+j*8+k*2)/10000, L=g(0),R=g(1),T=g(2),B=g(3), X=v=>50+v*50, Y=v=>50-v*50;
+/* the grid lines, 0.01 %: 0 = the firmware's default (thirds) */
+const GRID_DEF=[-3333,3333,3333,-3333], gridLine=(j,k)=>S16(22+j*8+k*2)||GRID_DEF[k];
+function gridSvg(j){ const g=k=>gridLine(j,k)/10000, L=g(0),R=g(1),T=g(2),B=g(3), X=v=>50+v*50, Y=v=>50-v*50;
   const cx=[(X(-1)+X(L))/2,(X(L)+X(R))/2,(X(R)+X(1))/2], cy=[(Y(1)+Y(T))/2,(Y(T)+Y(B))/2,(Y(B)+Y(-1))/2];
   return `<svg viewBox="-2 -2 104 104" width="150" height="150" class="gridsvg"><rect x="0" y="0" width="100" height="100" rx="10" fill="none" stroke="#9aa5ba" stroke-width="1.5"/>
     <line x1="${X(L)}" y1="0" x2="${X(L)}" y2="100" stroke="#e05a5a" stroke-width="1.5"/><line x1="${X(R)}" y1="0" x2="${X(R)}" y2="100" stroke="#e05a5a" stroke-width="1.5"/>
@@ -888,7 +890,7 @@ function editor(){
       h+=`<p class="note wrap">Like Steam’s “Mouse joystick”: moving the finger deflects the stick in that direction as far as the finger is fast, so a stick-only game turns its camera like a mouse would. A finger at rest = stick centred.</p>`;
     }
     if(pad&&m===9){
-      const G=k=>S16(22+j*8+k*2)/100;
+      const G=k=>gridLine(j,k)/100;
       h+=`<div class="gridwrap">${gridSvg(j)}<div>${slider("gl",G(0),-99,99,0.5,"Left line","%","zones 1·4·7 end here")}${slider("gr",G(1),-99,99,0.5,"Right line","%","zones 3·6·9 start here")}${slider("gt",G(2),-99,99,0.5,"Top line","%","zones 1·2·3 above")}${slider("gb",G(3),-99,99,0.5,"Bottom line","%","zones 7·8·9 below")}</div></div>
         <p class="note">Move the red lines to make each zone bigger or smaller; every zone has its own binding below. Same layout for the normal and shifted mode.</p>`;
     }
@@ -991,7 +993,11 @@ function editor(){
     ed.querySelectorAll(".cpre").forEach(x=>x.onclick=()=>{ setU16(o+10,Math.round(+x.dataset.v*100)); setDirty(); render(); });
     if($("#crvmode")){ $("#crvmode").value=ccust?"1":"0"; $("#crvmode").onchange=e=>{ crvSetOn(cur,cside,e.target.value==="1"); setDirty(); render(); }; crvWire("crvS",cur,cside,()=>setDirty()); }
     if($("#asp")) wireSl("asp",v=>setU16(o+6,Math.round(m===4&&!pad?v*100:v)));
-    ["gl","gr","gt","gb"].forEach((id,k)=>wireSl(id,v=>{ setS16(22+j*8+k*2,Math.round(v*100)||1); const sv=$(".gridsvg"); if(sv) sv.outerHTML=gridSvg(j); }));
+    ["gl","gr","gt","gb"].forEach((id,k)=>wireSl(id,v=>{ let x=Math.round(v*100)||1;
+      /* the lines may not cross: left stays 2 % left of right, bottom 2 % below top (else a column or row has no zone) */
+      const o2=gridLine(j,k^1); if(k===0||k===3) x=Math.min(x,o2-200); else x=Math.max(x,o2+200); x=Math.max(-9900,Math.min(9900,x))||1;
+      setS16(22+j*8+k*2,x); if(x!==Math.round(v*100)){ const el=document.getElementById(id); if(el) el.value=x/100; const n=document.getElementById(id+"_n"); if(n) n.value=x/100; }
+      const sv=$(".gridsvg"); if(sv) sv.outerHTML=gridSvg(j); }));
     if($("#aoth")){ $("#aoth").value=String(b[o+1]&4); $("#aoth").onchange=e=>{ b[o+1]=(b[o+1]&~4)|+e.target.value; setDirty(); }; }
     if($("#mjx")) $("#mjx").onchange=e=>{ b[o+1]=(b[o+1]&~8)|(e.target.checked?8:0); setDirty(); };
     if($("#srep")) $("#srep").onchange=e=>{ b[o+1]=(b[o+1]&~8)|(e.target.checked?8:0); setDirty(); };
@@ -1162,7 +1168,7 @@ $("#connect").onclick=async()=>{
       if(!devs.includes(d)){ devs.push(d); d.addEventListener("inputreport",onReport); } }
     $("#status").textContent=devs.length?"connected — waiting for the controller…":"no device selected";
     for(let i=0;i<40&&devs.length>1&&!ctlDev;i++) await new Promise(r=>setTimeout(r,50));
-    await refreshState(); await readAll(); await gyRead(); await lvRead(); await calRead(); await imuStockRead(); await stockSwRead();
+    await refreshState(); await readAll(true); await gyRead(); await lvRead(); await calRead(); await imuStockRead(); await stockSwRead();
   }catch(e){ $("#status").innerHTML=`<span class="err">${e.message}</span>`; }
 };
 navigator.hid&&navigator.hid.addEventListener("disconnect",e=>{ devs=devs.filter(d=>d!==e.device); if(ctlDev===e.device) ctlDev=null; $("#status").textContent=devs.length?"":"disconnected"; $("#status").className="chip"; btXbox=null; updXbPair(); });
@@ -1370,7 +1376,8 @@ async function readProfile(p){ const b=new Uint8Array(PROF_SIZE);
     const d=await read(`sc26re/rmp/${p}/${o.toString(16)}`); b.set(d.slice(0,Math.min(CH,PROF_SIZE-o)),o); }
   return b[1]===6?upgradeProfile(b.slice(0,V6_SIZE)):b[1]===7?upgradeProfile(b.slice(0,V7_SIZE)):b[1]===8?upgradeProfile(b.slice(0,V8_SIZE)):b[1]===9?upgradeProfile(b.slice(0,V9_SIZE)):b; }
 let bulk=0; /* reading / saving profiles: the live polls wait (they share the link with it) */
-async function readAll(){
+async function readAll(ask){
+  if(ask&&dirtyP.size&&!confirm(`Load the profiles from the controller? Your unsaved changes (profile ${[...dirtyP].sort().map(k=>k+1).join(", ")}) are lost.`)) return;
   bulk++;
   try{ $("#pstatus").textContent="reading…";
     for(let p=0;p<4;p++){ const b=await readProfile(p); prof[p]=b[0]===0xA7&&b[1]===PROF_VER?b:emptyProfile(); }
@@ -1380,7 +1387,7 @@ async function readAll(){
   }catch(e){ $("#pstatus").innerHTML=`<span class="err">${e.message}</span>`; }
   finally{ bulk--; }
 }
-$("#read").onclick=readAll;
+$("#read").onclick=()=>readAll(true);
 let fwV7=null; /* the profile layout the firmware takes: 9 (sc26re v51.18+), 8 (v51 test 52 .. v51.17), 0 older */
 async function checkV7(){ if(fwV7!==null) return fwV7;
   const has=async o=>{ try{ const d=await read(`sc26re/rmp/${cur}/${o.toString(16)}`); return !!d&&d.length>0; }catch(e){ return false; } };
@@ -1932,12 +1939,12 @@ $("#cGyFull").onclick=async()=>{
     for(let t=0;t<200;t++){ await sleep(400); let r=null; try{ r=await read("sc26re/gyro_full_cal"); }catch(e){}
       const st=r&&r.length?r[0]:null; if(st===null) continue;
       const why=r.length>=2?({1:" — it was touched",2:" — the gyro moved",3:" — the gyro sends no data",4:" — could not save"}[r[1]]||""):"";
-      if(st===6){ cSet("cGyStatus",'<span class="ok">full calibration done and saved (dead bands set)</span>'); return; }
+      if(st===6){ cSet("cGyStatus",'<span class="ok">full calibration done and saved (dead bands set)</span>'); if(gyScope()!=="p") await gyRead(); return; }
       if(st===7){ cSet("cGyStatus",`<span class="err">failed${why}; old calibration kept</span>`); return; }
       if(steps[st]) cSet("cGyStatus",steps[st]+" don’t touch the controller"+why); }
   }catch(e){ cSet("cGyStatus",`<span class="err">${e.message}</span>`); } };
 $("#cGyReset").onclick=async()=>{ if(!confirm("Reset the gyro calibration to factory (dead bands off)?")) return;
-  try{ await send("sc26re/gyro_reset",0xF0); cSet("cGyStatus",'<span class="ok">reset to factory</span>'); }catch(e){ cSet("cGyStatus",`<span class="err">${e.message}</span>`); } };
+  try{ await send("sc26re/gyro_reset",0xF0); cSet("cGyStatus",'<span class="ok">reset to factory</span>'); await sleep(300); if(gyScope()!=="p") await gyRead(); }catch(e){ cSet("cGyStatus",`<span class="err">${e.message}</span>`); } };
 stickCalMount($("#cStCal"),{ read:p=>read(p), cmd:p=>send(p,0xF0) });
 $("#cStZero").onclick=async()=>{ try{ cSet("cStStatus","hands off the sticks…"); await send("sc26re/zero_sticks",0xF0); await sleep(800); cSet("cStStatus",'<span class="ok">sticks zeroed and saved</span>'); }catch(e){ cSet("cStStatus",`<span class="err">${e.message}</span>`); } };
 let trStep=0;

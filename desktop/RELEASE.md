@@ -8,6 +8,10 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Full calibration and Reset gyro calibration:** the Gyro tab shows the new dead bands afterwards, so a Save does not put the old ones back.
 - **Gyro curve:** Apply says that the curve is stored at once.
 - **Controller settings:** if the power-on chime cannot be written, the page says so instead of "saved".
+- **Trackpad 3 × 3 grid:** a grid with the default lines showed them all in the centre (the controller uses thirds); the lines can no longer cross, so no column or row is left without a zone.
+- **Mode shift on a stick or trackpad:** switching it on copies the whole mode, its scale, edge spin, radial slices, mouse region and flick haptics included (they started at their defaults).
+- **Reload / Connect** with unsaved profile changes asks before loading the controller's profiles over them.
+- **Calibration tab:** after a full calibration or a gyro reset the Gyro tab shows the new dead bands.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
 - **Gyro mouse densify** (tray icon → Gyro mouse densify: Off, 1000, 2000 (recommended) or 4000 per second): while the app runs, the gyro mouse movement comes to the app instead of a mouse report, and the app moves the cursor in smaller steps at a steady rate. The total movement stays the same. It works over USB, the Puck and Bluetooth, for the remapper's gyro mouse and the Steam + View one; when the app is closed the controller sends mouse reports again (needs firmware v51.22).
