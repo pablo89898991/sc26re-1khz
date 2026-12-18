@@ -1,8 +1,15 @@
-## SC26RE-1kHz Companion 1.6.2 for Windows and Linux
+## SC26RE-1kHz Companion 1.7.0 for Windows and Linux
 
-Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing.
+Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing, and to **Wolv** for all the testing behind a Brook Wingman on the Switch.
 
-**New in 1.6.2: the two sets of gyro dead bands explained, and copied with one button**
+**New in 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
+- **Gyro mouse densify** (tray icon → Gyro mouse densify: Off, 1000, 2000 (recommended) or 4000 per second): while the app runs, the gyro mouse movement comes to the app instead of a mouse report, and the app moves the cursor in smaller steps at a steady rate. The total movement stays the same. It works over USB, the Puck and Bluetooth, for the remapper's gyro mouse and the Steam + View one; when the app is closed the controller sends mouse reports again (needs firmware v51.22).
+- For a problem report, start the app with the environment variable `SC26RE_DENSIFY_DIAG=1`: it writes `sc26re-densify-diag.txt` to Downloads and shows the densify counters in the tray tooltip.
+- Remapper: a new **Stock settings** tab. **STOCK CONTROLLER MODE** and single switches make the sticks, triggers, trackpads, grip sensors, stick touch, trackpad click and IMU work exactly as in Valve's firmware; there is also an optional **Stock report rate** (250/s). Stock IMU moved here from the Gyro tab (needs firmware v51.22).
+- **How it works** tab: new sections on the Stock settings and the gyro mouse densify.
+- Firmware test page: its rate checks over Bluetooth and the Puck follow what those links carry.
+
+**From 1.6.2: the two sets of gyro dead bands explained, and copied with one button**
 - Gyro page: the **Dead bands** under Gyro calibration now say they act only on the gyro Steam Input and games read, and the **Mouse dead bands** (Advanced) that they act only on the firmware's gyro mouse / joystick.
 - **Copy to mouse dead bands** and **Copy to gyro dead bands** copy the values and soft / hard from one set to the other (then Apply or Save).
 - **How it works** tab: a new paragraph on the two sets under Gyro. No new firmware needed.
