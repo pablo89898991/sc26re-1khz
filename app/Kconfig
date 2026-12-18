@@ -146,6 +146,15 @@ config IBEX_HWTEST
 	  10 s, stopped by the Steam button) and reads back the remapper's
 	  output. Turn off for release builds.
 
+config IBEX_HWTEST_PERF
+	bool "Performance counters in the hardware test build (report loop stages, code sections, profiler)"
+	depends on IBEX_HWTEST
+	default n
+	help
+	  sc26re/perf3, perf3m, hwacc/<page>, tptime, prof/... and (with
+	  THREAD_RUNTIME_STATS) tusage/<n>: the measurements behind the v51.22
+	  report-rate work. Off in the standard hardware test build (RAM).
+
 config SC26RE_DIAG
 	bool "Diagnostic counters for testing (test builds only, off for releases)"
 	default y if IBEX_HWTEST

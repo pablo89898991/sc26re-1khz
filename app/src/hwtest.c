@@ -344,6 +344,7 @@ uint32_t hwtest_dwt(void)
 uint32_t hwtest_dwt(void) { return 0; }
 #endif
 
+#ifdef CONFIG_IBEX_HWTEST_PERF
 /* the report loop by stage: running sums since power-on (a repeated read does not lose a window)
  * and the longest stage since the last read of sc26re/perf3m */
 static uint64_t seg_cyc[HWT_SEG_N];
@@ -433,8 +434,11 @@ void hwtest_thread(const char *name, struct k_thread *t)
 	}
 }
 
+#endif /* CONFIG_IBEX_HWTEST_PERF */
+
 bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 {
+#ifdef CONFIG_IBEX_HWTEST_PERF
 #if !defined(SC26RE_SIM)
 	if(strcmp(path, "sc26re/prof/start") == 0 && capacity >= 2)
 	{
@@ -579,8 +583,7 @@ bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 		return true;
 	}
 #endif
-#ifndef SC26RE_SIM
-#endif
+#endif /* CONFIG_IBEX_HWTEST_PERF */
 #ifndef SC26RE_SIM
 	if(strcmp(path, "sc26re/perf2") == 0 && capacity >= 48)
 	{
