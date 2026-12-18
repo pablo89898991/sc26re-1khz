@@ -1,6 +1,6 @@
 # sc26re 1 kHz
 
-> Custom firmware for the Steam Controller (2026) with 1 kHz reports, a 1 kHz gyro and a remapper that runs inside the controller, plus browser tools and a desktop overlay app.
+> Custom firmware for the Steam Controller (2026) with 1 kHz reports, a 1 kHz gyro and a remapper that runs inside the controller, plus browser tools and a desktop Companion app (Windows, Linux).
 
 This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-source reimplementation of the controller's firmware. It is unofficial and is not affiliated with, endorsed by, or supported by Valve Corporation. This repository does not contain Valve firmware images.
 
@@ -11,6 +11,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 **Faster reports**
 - **About 1000 reports per second over USB**, against 250 with the original firmware.
 - **Up to about 1000 per second over the Puck** from the controller. The official Puck firmware caps the link at about 240; the [Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html) patches it to about 810–840 per second with the gyro on and about 990 with it off.
+- **Full rate while the gyro mouse moves** (v51.22+): about 1000 reports per second over the Puck and about 340 over Bluetooth (about 450 with the Companion's densify), where earlier versions dropped to about 200–400. **Bluetooth** carries about 540 pad reports a second.
 - **Gyro mouse and pad together over the Puck:** the gyro mouse goes first at its Mouse rate (up to 500), and the pad state fills the gaps, up to 250 times a second, without the Puck dropping a mouse report (v51.21+).
 - **Gyro at 1000 Hz** (accelerometer 500 Hz), with fresh motion data in almost every report.
 - **Trackpads polled every 1 ms** instead of every 4 ms (about 300 frames per second while touched, up from 250).
@@ -71,14 +72,14 @@ If the controller does not start, put it in Valve's bootloader by hand: hold **V
 
 All the tools run in Chrome or Edge (WebHID) and open offline once you have visited them:
 
-- **[Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)**: profiles, bindings, gyro mouse and accelerometer settings, Pad output and Xbox pad pairing, calibrations and controller settings, laid out like Steam Input's controller page. Its **How it works** tab explains every feature and button combination.
-- **[Report Meter](https://pablo89898991.github.io/sc26re-1khz/meter.html)**: report rate, jitter and fresh gyro samples, calibration, and the firmware flasher.
+- **[Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html)**: profiles, bindings, gyro mouse and accelerometer settings, Pad output and Xbox pad pairing, calibrations and controller settings, Stock settings (as Valve's firmware), laid out like Steam Input's controller page. Its **How it works** tab explains every feature and button combination.
+- **[Report Meter](https://pablo89898991.github.io/sc26re-1khz/meter.html)**: report rate, jitter and fresh gyro samples, calibration, the firmware flasher and a hard reset to factory settings.
 - **[3D Overlay](https://pablo89898991.github.io/sc26re-1khz/overlay.html)**: a 3D controller that follows your hands, for recordings and streams (capture it in OBS with a chroma key).
 
   <img src="docs/img/overlay.png" alt="The 3D overlay: the right trackpad touched, A pressed" width="560">
 - **[Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html)**: patches Valve's controller and Puck firmware in the browser (USB 1 kHz, 1 kHz gyro, faster Puck polling, an Xbox 360 pad on the Puck).
 
-**[SC26RE-1kHz Companion](https://github.com/pablo89898991/sc26re-1khz/releases?q=overlay)** is the desktop app for **Windows and Linux**: the 3D overlay next to your game, every tool above in its tray icon (no browser or internet needed), the controller's battery, Steam layout downloads, and a notice when new firmware is out.
+**[SC26RE-1kHz Companion](https://github.com/pablo89898991/sc26re-1khz/releases?q=overlay)** is the desktop app for **Windows and Linux**: the 3D overlay next to your game, every tool above in its tray icon (no browser or internet needed), the controller's battery, Steam layout downloads, the **gyro mouse densify** (smoother cursor at up to 4000 steps a second, over USB, the Puck and Bluetooth), and a notice when new firmware is out.
 
 ## Building
 
