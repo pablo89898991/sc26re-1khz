@@ -373,6 +373,28 @@ void hwtest_seg(int i)
 #endif
 }
 
+#if !defined(SC26RE_SIM)
+/* sampling profiler (hwtest builds): every ~1.013 ms (off the 1 ms loops' phase) the program
+ * counter of the interrupted thread, from its exception frame on the process stack */
+#include <cmsis_core.h>
+#define PROF_N 128
+static uint32_t prof_pc[PROF_N];
+static volatile uint16_t prof_n;
+static volatile bool prof_on;
+
+static void prof_tick(struct k_timer *t)
+{
+	ARG_UNUSED(t);
+	if(prof_on && prof_n < PROF_N)
+	{
+		const uint32_t *psp = (const uint32_t *)__get_PSP();
+
+		prof_pc[prof_n++] = psp != NULL ? psp[6] : 0U;
+	}
+}
+static K_TIMER_DEFINE(prof_timer, prof_tick, NULL);
+#endif
+
 static uint32_t tp_frames;
 static uint64_t tp_read_cyc, tp_proc_cyc;
 
@@ -402,6 +424,41 @@ void hwtest_thread(const char *name, struct k_thread *t)
 
 bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 {
+#if !defined(SC26RE_SIM)
+	if(strcmp(path, "sc26re/prof/start") == 0 && capacity >= 2)
+	{
+		/* a new window of PROF_N samples; the timer runs from the first start on */
+		static bool started;
+
+		prof_on = false;
+		prof_n = 0;
+		if(!started)
+		{
+			k_timer_start(&prof_timer, K_USEC(1013), K_USEC(1013));
+			started = true;
+		}
+		prof_on = true;
+		sys_put_le16(PROF_N, &buf[0]);
+		*len = 2;
+		return true;
+	}
+	if(strncmp(path, "sc26re/prof/", 12) == 0 && capacity >= 2 + 4 * 13)
+	{
+		/* chunk k: samples taken so far (le16), then 13 program counters from k * 13 */
+		int k = atoi(path + 12);
+		uint16_t n = prof_n;
+
+		sys_put_le16(n, &buf[0]);
+		for(int i = 0; i < 13; ++i)
+		{
+			int at = k * 13 + i;
+
+			sys_put_le32(at < n ? prof_pc[at] : 0U, &buf[2 + 4 * i]);
+		}
+		*len = 2 + 4 * 13;
+		return true;
+	}
+#endif
 	if(strcmp(path, "sc26re/tptime") == 0 && capacity >= 20)
 	{
 		/* trackpad frames processed, then the I2C read and the processing in DWT cycles
