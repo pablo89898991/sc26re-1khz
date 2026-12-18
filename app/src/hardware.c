@@ -124,10 +124,37 @@ uint32_t hardware_read_buttons(void)
 	int64_t now = k_uptime_get();
 	uint32_t pressed = stable;
 
+	/* each GPIO port read once a pass (logical values, like gpio_pin_get_dt): reading every
+	 * button on its own took the GreenPAK expander's lock 15 times a pass (v51.22) */
+	const struct device *port_dev[3] = { NULL, NULL, NULL };
+	gpio_port_value_t port_val[3] = { 0, 0, 0 };
+	bool port_ok[3] = { false, false, false };
+
 	for(size_t i = 0; i < ARRAY_SIZE(buttons); ++i)
 	{
 		uint32_t mask = buttons[i].report_mask;
-		bool raw = gpio_pin_get_dt(&buttons[i].gpio) > 0;
+		const struct device *dev = buttons[i].gpio.port;
+		size_t p = 0;
+
+		while(p < ARRAY_SIZE(port_dev) && port_dev[p] != NULL && port_dev[p] != dev)
+		{
+			p++;
+		}
+		bool raw;
+
+		if(p < ARRAY_SIZE(port_dev))
+		{
+			if(port_dev[p] == NULL)
+			{
+				port_dev[p] = dev;
+				port_ok[p] = gpio_port_get(dev, &port_val[p]) == 0;
+			}
+			raw = port_ok[p] && (port_val[p] & BIT(buttons[i].gpio.pin)) != 0U;
+		}
+		else
+		{
+			raw = gpio_pin_get_dt(&buttons[i].gpio) > 0; /* more ports than expected */
+		}
 
 		if(CONFIG_IBEX_BUTTON_DEBOUNCE_MS == 0)
 		{

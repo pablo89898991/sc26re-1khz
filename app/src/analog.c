@@ -21,6 +21,7 @@
 #include "haptics.h"
 #include "ibex_settings_registry.h"
 #include "charge_mode.h"
+#include "hwtest.h"
 #include <math.h>
 #include <zephyr/sys/atomic.h>
 
@@ -1588,7 +1589,9 @@ int analog_read_report(struct controller_report *report)
 		return err;
 	}
 
+	HWT_T(hwt_a);
 	err = adc_read(analog_channels[0].dev, &sequence);
+	HWT_ACC(HWT_ACC_ADC, hwt_a);
 	disable_err = analog_inputs_put();
 	if(err || disable_err)
 	{
