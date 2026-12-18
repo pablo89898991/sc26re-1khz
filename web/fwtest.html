@@ -21,7 +21,7 @@
 </head>
 <body>
 <main>
-  <h1>SC2 firmware test <span class="note" id="ver">p.2026-12-18a</span></h1>
+  <h1>SC2 firmware test <span class="note" id="ver">p.2026-12-18b</span></h1>
   <p class="note">Needs a <b>test build (v51 test 59 or newer; report rates right from test 60)</b>. Checks the firmware itself, not only the remapper: every setting (range, clamping, “auto”), report rates, the gyro / accelerometer at every range and rate (timestamps, sample rate, noise at rest), the settings channel under load, the pad report the firmware builds from known inputs, and the diagnostics it reports. Settings are changed <b>live only</b> (never saved) and put back. <b>Leave the controller lying still</b>; Steam can stay open (the pad report part sends sticks and triggers to it for a few seconds).</p>
   <div class="bar">
     <button id="connect">Connect controller…</button>
@@ -184,7 +184,8 @@ async function testImu(){
     const g=Math.hypot(...s.amean);
     check(`IMU odr ${o} fsr ${f}: reports`, ...rateOk(s));
     check(`IMU odr ${o} fsr ${f}: timestamps never go back`, s.back===0, `back ${s.back}, same ${s.same}`);
-    check(`IMU odr ${o} fsr ${f}: a new sample in most reports`, s.imu_rate>s.rate*0.85, `${s.imu_rate.toFixed(0)} new samples/s, median step ${s.dt_med} us, max ${s.dt_max} us`);
+    /* the Puck fills its 1 ms USB slots by repeating the newest pad state: there a share of the reports carries no new sample (v51.22: ~830 new of ~975/s, v51.21 ~770 of ~810) */
+    check(`IMU odr ${o} fsr ${f}: a new sample in most reports`, s.imu_rate>s.rate*(LINK==="puck"?0.78:0.85), `${s.imu_rate.toFixed(0)} new samples/s, median step ${s.dt_med} us, max ${s.dt_max} us`);
     check(`IMU odr ${o} fsr ${f}: gravity ~1 g`, g>12000&&g<20500, `|a| ${g.toFixed(0)}`);
     check(`IMU odr ${o} fsr ${f}: gyro quiet at rest`, Math.max(...s.gsd)<25, `sd ${s.gsd.map(x=>x.toFixed(1)).join(", ")} counts`);
     R["imu_"+o+"_"+f]=s;
