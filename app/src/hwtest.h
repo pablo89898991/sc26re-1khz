@@ -66,7 +66,7 @@ void hwtest_seg(int i);
 #else
 #define HWT_SEG(i) ((void)0)
 #endif
-/* code sections timed with the cycle counter (sc26re/acc/<page>, hwtest builds) */
+/* code sections timed with the cycle counter (sc26re/hwacc/<page>, hwtest builds) */
 enum
 {
 	HWT_ACC_ESB_SEND, HWT_ACC_ESB_QUEUE, HWT_ACC_RADIO_ISR, HWT_ACC_IMU_PRE, HWT_ACC_IMU_READ, HWT_ACC_IMU_PROC,

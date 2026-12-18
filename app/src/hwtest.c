@@ -470,10 +470,10 @@ bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 		return true;
 	}
 #endif
-	if(strncmp(path, "sc26re/acc/", 11) == 0 && capacity >= 56)
+	if(strncmp(path, "sc26re/hwacc/", 13) == 0 && capacity >= 56)
 	{
 		/* page p: slots 7p..7p+6, each DWT cycles then calls (le32, wrap), since power-on */
-		int pg = atoi(path + 11);
+		int pg = atoi(path + 13);
 
 		memset(buf, 0, 56);
 		for(int i = 0; i < 7; ++i)
