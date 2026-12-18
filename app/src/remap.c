@@ -283,10 +283,6 @@ static float mouse_acc[4]; /* x, y, wheel, hwheel */
 static int16_t pad_prev[2][2];
 static bool pad_prev_valid[2];
 
-bool remap_enabled(void)
-{
-	return sc26re_cfg_get(SC26RE_CFG_REMAP_ON) == 1;
-}
 
 static struct remap_profile *active(void)
 {

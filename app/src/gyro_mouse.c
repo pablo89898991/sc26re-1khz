@@ -34,15 +34,59 @@
 LOG_MODULE_REGISTER(gyro_mouse, LOG_LEVEL_INF);
 
 /* gyro settings: the active remap profile's own values when it has them */
-static int16_t gm(enum sc26re_cfg_id id)
+static int16_t gm_live(enum sc26re_cfg_id id)
 {
 	int16_t v;
 
-	if(id != SC26RE_CFG_GM_ENABLED && remap_gyro_value((int)id, &v))
+	/* the remapper off: the global value, without asking the profile */
+	if(id != SC26RE_CFG_GM_ENABLED && remap_enabled() && remap_gyro_value((int)id, &v))
 	{
 		return v;
 	}
 	return sc26re_cfg_get(id);
+}
+
+/*
+ * Inside gyro_mouse_feed (the IMU thread, every sample) the settings come from a snapshot: it read
+ * some 30 settings a sample through the remap profile, more than half of the gyro mouse's processor
+ * time (v51.22). Each sample refreshes GM_SNAP_STEP of them in turn, all of them in ~34 ms; a change
+ * takes effect within that. A reader on another thread meanwhile gets the snapshot too. Outside
+ * gyro_mouse_feed the values are read live.
+ */
+#define GM_SNAP_STEP 3
+static int16_t snap_val[SC26RE_CFG_COUNT];
+static bool snap_ready;
+static uint8_t snap_pos;
+static volatile bool snap_active;
+
+static int16_t gm(enum sc26re_cfg_id id)
+{
+	if(snap_active && (unsigned int)id < SC26RE_CFG_COUNT)
+	{
+		return snap_val[id];
+	}
+	return gm_live(id);
+}
+
+static void gm_snap_begin(void)
+{
+	if(!snap_ready)
+	{
+		for(int i = 0; i < SC26RE_CFG_COUNT; ++i)
+		{
+			snap_val[i] = gm_live((enum sc26re_cfg_id)i);
+		}
+		snap_ready = true;
+	}
+	else
+	{
+		for(int k = 0; k < GM_SNAP_STEP; ++k)
+		{
+			snap_val[snap_pos] = gm_live((enum sc26re_cfg_id)snap_pos);
+			snap_pos = snap_pos + 1U < SC26RE_CFG_COUNT ? snap_pos + 1U : 0U;
+		}
+	}
+	snap_active = true;
 }
 
 
@@ -433,7 +477,16 @@ static void gyro_space(float v[3], int16_t space)
 	v[2] = 0.0f;
 }
 
+static void gyro_mouse_feed_body(const float dps[3], uint32_t buttons, float dt_s);
+
 void gyro_mouse_feed(const float dps[3], uint32_t buttons, float dt_s)
+{
+	gm_snap_begin();
+	gyro_mouse_feed_body(dps, buttons, dt_s);
+	snap_active = false;
+}
+
+static void gyro_mouse_feed_body(const float dps[3], uint32_t buttons, float dt_s)
 {
 	uint32_t pressed = buttons & ~prev_buttons;
 

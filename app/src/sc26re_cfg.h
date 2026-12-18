@@ -121,7 +121,20 @@ enum sc26re_cfg_id
 	SC26RE_CFG_COUNT,
 };
 
-int16_t sc26re_cfg_get(enum sc26re_cfg_id id);
+/* the values, filled on first use (sc26re_cfg_get_slow): the report loop, the IMU and the trackpad
+ * threads read settings thousands of times a second, so the common case is inline (v51.22) */
+extern int16_t sc26re_cfg_values[SC26RE_CFG_COUNT];
+extern bool sc26re_cfg_initialised;
+int16_t sc26re_cfg_get_slow(enum sc26re_cfg_id id);
+
+static inline int16_t sc26re_cfg_get(enum sc26re_cfg_id id)
+{
+	if(__builtin_expect(sc26re_cfg_initialised, 1) && (unsigned int)id < (unsigned int)SC26RE_CFG_COUNT)
+	{
+		return sc26re_cfg_values[id];
+	}
+	return sc26re_cfg_get_slow(id);
+}
 /* value limited to the setting's range, as a write through the page would be (profile values) */
 int16_t sc26re_cfg_clamp(enum sc26re_cfg_id id, int16_t value);
 bool sc26re_cfg_is_auto(enum sc26re_cfg_id id);

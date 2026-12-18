@@ -138,8 +138,8 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 	[SC26RE_CFG_RATE_STOCK] = { "rate_stock", 0, 0, 1, NO_REGISTRY, 1 },
 };
 
-static int16_t values[SC26RE_CFG_COUNT];
-static bool initialised;
+int16_t sc26re_cfg_values[SC26RE_CFG_COUNT];
+bool sc26re_cfg_initialised;
 
 /* registry id -> the entry that overrides it, -1 for none (the descs are constant: built once).
  * The report loop, the IMU and the trackpad threads read settings thousands of times a second;
@@ -148,26 +148,26 @@ static int8_t registry_cfg[IBEX_SETTING_COUNT];
 
 static void ensure_init(void)
 {
-	if(initialised)
+	if(sc26re_cfg_initialised)
 	{
 		return;
 	}
 	memset(registry_cfg, -1, sizeof(registry_cfg));
 	for(size_t i = 0; i < SC26RE_CFG_COUNT; ++i)
 	{
-		values[i] = descs[i].def;
+		sc26re_cfg_values[i] = descs[i].def;
 		if(descs[i].registry_id < IBEX_SETTING_COUNT && registry_cfg[descs[i].registry_id] < 0)
 		{
 			registry_cfg[descs[i].registry_id] = (int8_t)i;
 		}
 	}
-	initialised = true;
+	sc26re_cfg_initialised = true;
 }
 
-int16_t sc26re_cfg_get(enum sc26re_cfg_id id)
+int16_t sc26re_cfg_get_slow(enum sc26re_cfg_id id)
 {
 	ensure_init();
-	return id < SC26RE_CFG_COUNT ? values[id] : SC26RE_CFG_AUTO;
+	return id < SC26RE_CFG_COUNT ? sc26re_cfg_values[id] : SC26RE_CFG_AUTO;
 }
 
 int16_t sc26re_cfg_clamp(enum sc26re_cfg_id id, int16_t value)
@@ -194,19 +194,19 @@ bool sc26re_cfg_registry_override(uint8_t registry_id, int16_t *value)
 
 	int i = registry_id < IBEX_SETTING_COUNT ? registry_cfg[registry_id] : -1;
 
-	if(i < 0 || values[i] == SC26RE_CFG_AUTO)
+	if(i < 0 || sc26re_cfg_values[i] == SC26RE_CFG_AUTO)
 	{
 		return false;
 	}
 	/* stock trackpads: the click and noise thresholds stay Steam's */
-	if((i == SC26RE_CFG_TP_CLICK || i == SC26RE_CFG_TP_NOISE) && values[SC26RE_CFG_TP_STOCK] == 1)
+	if((i == SC26RE_CFG_TP_CLICK || i == SC26RE_CFG_TP_NOISE) && sc26re_cfg_values[SC26RE_CFG_TP_STOCK] == 1)
 	{
 		return false;
 	}
-	int32_t v = (int32_t)values[i] * descs[i].registry_mul;
+	int32_t v = (int32_t)sc26re_cfg_values[i] * descs[i].registry_mul;
 
 	/* auto-off: 0 minutes = never; the registry has no "never", so use the maximum */
-	if(i == SC26RE_CFG_AUTO_OFF && values[i] == 0)
+	if(i == SC26RE_CFG_AUTO_OFF && sc26re_cfg_values[i] == 0)
 	{
 		v = INT16_MAX;
 	}
@@ -246,7 +246,7 @@ bool sc26re_cfg_read(const char *path, uint8_t *buf, size_t capacity, size_t *le
 		return false;
 	}
 	ensure_init();
-	sys_put_le16((uint16_t)values[i], &buf[0]);
+	sys_put_le16((uint16_t)sc26re_cfg_values[i], &buf[0]);
 	sys_put_le16((uint16_t)descs[i].min, &buf[2]);
 	sys_put_le16((uint16_t)descs[i].max, &buf[4]);
 	buf[6] = descs[i].def == SC26RE_CFG_AUTO ? 1 : 0;
@@ -287,7 +287,7 @@ int sc26re_cfg_stage(const char *path, const uint8_t *value, size_t len)
 			v = v >= 750 ? 1000 : (v >= 375 ? 500 : 250);
 		}
 	}
-	values[i] = v;
+	sc26re_cfg_values[i] = v;
 	LOG_INF("%s = %d%s", descs[i].name, v, v == SC26RE_CFG_AUTO ? " (auto)" : "");
 	apply_side_effects(i);
 	return 0;
@@ -308,11 +308,11 @@ int sc26re_cfg_commit(const char *path)
 	}
 	ensure_init();
 	snprintf(key, sizeof(key), CFG_STORE_PREFIX "%s", descs[i].name);
-	if(values[i] == descs[i].def)
+	if(sc26re_cfg_values[i] == descs[i].def)
 	{
 		return settings_delete(key);
 	}
-	return settings_save_one(key, &values[i], sizeof(values[i]));
+	return settings_save_one(key, &sc26re_cfg_values[i], sizeof(sc26re_cfg_values[i]));
 }
 
 static int load_cb(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg, void *param)
@@ -334,8 +334,8 @@ static int load_cb(const char *key, size_t len, settings_read_cb read_cb, void *
 	}
 	/* "follow Steam" only where the setting can (an older firmware may have stored it for one
 	 * that no longer can: its default then, never INT16_MIN as a value) */
-	values[i] = v != SC26RE_CFG_AUTO ? CLAMP(v, descs[i].min, descs[i].max) : descs[i].def;
-	LOG_INF("loaded %s = %d", descs[i].name, values[i]);
+	sc26re_cfg_values[i] = v != SC26RE_CFG_AUTO ? CLAMP(v, descs[i].min, descs[i].max) : descs[i].def;
+	LOG_INF("loaded %s = %d", descs[i].name, sc26re_cfg_values[i]);
 	return 0;
 }
 

@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "controller.h"
+#include "sc26re_cfg.h"
 
 #define REMAP_PROFILES 4
 #define REMAP_MAGIC 0xA7
@@ -402,7 +403,11 @@ extern const uint8_t remap_shift_src[REMAP_SHIFT_SRC_COUNT];
 void remap_init(void);
 /* power-off is coming: let go of everything (main loop) */
 void remap_power_off(void);
-bool remap_enabled(void);
+/* the on-controller remapper is on (inline: the gyro mouse asks for every setting it reads) */
+static inline bool remap_enabled(void)
+{
+	return sc26re_cfg_get(SC26RE_CFG_REMAP_ON) == 1;
+}
 /* the custom curve in use for a stick (0 left, 1 right): points, or NULL */
 const uint16_t *remap_curve_stick(int side);
 /* the custom curve for the gyro (REMAP_CURVE_GMOUSE / GJOY): the profile's with its own gyro
