@@ -25,9 +25,7 @@
 #include "boot_guard.h"
 #include "valve_feature.h"
 #include "valve_settings.h"
-#ifdef CONFIG_IBEX_HWTEST
 #include "hwtest.h"
-#endif
 #include "power.h"
 #include "charge_mode.h"
 #include "rgbw_led.h"

@@ -7,9 +7,7 @@
 #include <zephyr/toolchain.h>
 
 #include "controller.h"
-#ifdef CONFIG_IBEX_HWTEST
 #include "hwtest.h"
-#endif
 
 LOG_MODULE_REGISTER(transport);
 

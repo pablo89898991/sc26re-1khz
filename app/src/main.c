@@ -19,9 +19,7 @@
 #include "gyro_mouse.h"
 #include "remap.h"
 #include "xinput.h"
-#ifdef CONFIG_IBEX_HWTEST
 #include "hwtest.h"
-#endif
 #include "stick_test.h"
 #include "lizard.h"
 #include "power.h"

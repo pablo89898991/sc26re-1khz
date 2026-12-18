@@ -34,9 +34,7 @@
 #include "gyro_mouse.h"
 #include "remap.h"
 #include "sdl/controller_constants.h"
-#ifdef CONFIG_IBEX_HWTEST
 #include "hwtest.h"
-#endif
 
 LOG_MODULE_REGISTER(imu);
 
