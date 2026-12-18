@@ -46,7 +46,7 @@ void ibex_settings_registry_reset_defaults(void);
  * (sc26re_cfg.c): ibex_setting_get is read thousands of times a second by the report loop, the
  * IMU and the trackpad threads, so it is inline (v51.22) */
 extern int16_t ibex_setting_values[];
-extern int8_t sc26re_cfg_registry_map[]; /* registry id -> sc26re entry + 1, 0 = none */
+extern const int8_t sc26re_cfg_registry_map[]; /* registry id -> sc26re entry + 1, 0 = none */
 bool sc26re_cfg_registry_override(uint8_t registry_id, int16_t *value);
 
 static inline bool ibex_setting_get(uint8_t id, int16_t *value)

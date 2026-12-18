@@ -144,7 +144,12 @@ bool sc26re_cfg_initialised;
 /* registry id -> the entry that overrides it, -1 for none (the descs are constant: built once).
  * The report loop, the IMU and the trackpad threads read settings thousands of times a second;
  * searching all entries on every read took up to 30% of the processor (hwtest profiler, v51.22) */
-int8_t sc26re_cfg_registry_map[IBEX_SETTING_COUNT]; /* entry + 1, 0 = none */
+/* registry id -> the entry that overrides it + 1, 0 = none: in flash (RAM is short); the same
+ * pairs as the descs' registry_id, checked against them at start (sc26re_cfg_registry_check) */
+const int8_t sc26re_cfg_registry_map[IBEX_SETTING_COUNT] = {
+	[45] = SC26RE_CFG_LED_BRIGHTNESS + 1, [50] = SC26RE_CFG_AUTO_OFF + 1, [51] = SC26RE_CFG_TP_NOISE + 1,
+	[63] = SC26RE_CFG_TP_CLICK + 1,       [68] = SC26RE_CFG_TRIG_CLICK + 1, [76] = SC26RE_CFG_HAPTIC_GAIN + 1,
+};
 
 static void ensure_init(void)
 {
@@ -155,9 +160,10 @@ static void ensure_init(void)
 	for(size_t i = 0; i < SC26RE_CFG_COUNT; ++i)
 	{
 		sc26re_cfg_values[i] = descs[i].def;
-		if(descs[i].registry_id < IBEX_SETTING_COUNT && sc26re_cfg_registry_map[descs[i].registry_id] == 0)
+		/* the flash map must name every override (a desc changed without the map: an error) */
+		if(descs[i].registry_id < IBEX_SETTING_COUNT && sc26re_cfg_registry_map[descs[i].registry_id] != (int8_t)(i + 1))
 		{
-			sc26re_cfg_registry_map[descs[i].registry_id] = (int8_t)(i + 1);
+			LOG_ERR("registry map: %s (%u) missing", descs[i].name, descs[i].registry_id);
 		}
 	}
 	sc26re_cfg_initialised = true;
