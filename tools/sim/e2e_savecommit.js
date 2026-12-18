@@ -37,6 +37,18 @@ const apply = (name, v) => feature(0xEE, 'sc26re/' + name, [v & 255, (v >> 8) & 
   await new Promise(r => setTimeout(r, 300));
   check('gyro Save kept the applied value over a power-off', (await fw('gm_sens')) === 175, String(await fw('gm_sens')));
   check('controller Save kept the applied value over a power-off', (await fw('trig_deadzone')) === 13, String(await fw('trig_deadzone')));
+  /* the controller changes a setting by itself after the page read it (a 360° calibration with its
+   * buttons): a Save of another box must not put the page's old value back */
+  await pg.click('[data-v="gyro"]');
+  await feature(0xEE, 'sc26re/gm_cal_lo', [0x40, 0x1f]); await feature(0xEF, 'sc26re/gm_cal_lo'); /* 8000 */
+  await pg.fill('#g_gm_sens', '2.5'); await pg.click('#gySave');
+  await pg.waitForFunction(() => /saved|err/.test(document.querySelector('#gyStatus').textContent), null, { timeout: 60000 }).catch(() => {});
+  await post('/restart', '{}'); await new Promise(r => setTimeout(r, 300));
+  check('a changed box is saved', (await fw('gm_sens')) === 250, String(await fw('gm_sens')));
+  check('an untouched box does not undo the controller\'s own change', (await fw('gm_cal_lo')) === 8000, String(await fw('gm_cal_lo')));
+  /* a cleared profile: its stick curves go off too */
+  const cleared = await pg.evaluate(() => { crvSetOn(cur, 0, true); prof[cur][256] = 0; profExtrasClear(cur); return crvOn(cur, 0); });
+  check('Clear profile switches its custom curves off', cleared === false);
   check('no page errors', !errs.length, errs.join(' | '));
   console.log(`${total} checks, ${bad} failed`);
   await br.close(); process.exit(bad ? 1 : 0);

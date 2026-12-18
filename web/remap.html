@@ -832,8 +832,8 @@ function editor(){
     ed.querySelectorAll("[data-ma]").forEach(x=>{ const k=+x.dataset.ma; x.value=String(b[mo(k)]); if(x.value==="") x.value="0"; x.onchange=()=>{ b[mo(k)]=+x.value; if(!b[mo(k)+1]) b[mo(k)+1]=5; setDirty(); render(); }; });
     ed.querySelectorAll("[data-mt]").forEach(x=>{ const k=+x.dataset.mt; x.onchange=()=>{ b[mo(k)+1]=Math.max(0,Math.min(255,Math.round(+x.value/10))); setDirty(); render(); }; });
     $("#mclear").onclick=()=>{ b.fill(0,mo(0),mo(0)+32); setDirty(); render(); };
-    ed.querySelectorAll("[data-pcopy]").forEach(x=>x.onclick=()=>{ const t=+x.dataset.pcopy; if(!confirm(`Overwrite profile ${t+1} with profile ${cur+1}?`)) return; prof[t]=b.slice(); setDirty(true,t); buildTabs(); });
-    ed.querySelectorAll("[data-pre]").forEach(x=>x.onclick=()=>{ if(!confirm("Replace this profile with the preset?")) return; const nb=emptyProfile(); PRESETS[+x.dataset.pre][1](nb); const nm=nameOf(b); prof[cur]=nb; if(nm){ const e=new TextEncoder().encode(nm).slice(0,14); prof[cur].fill(0,2,16); prof[cur].set(e,2); } setDirty(); render(); });
+    ed.querySelectorAll("[data-pcopy]").forEach(x=>x.onclick=()=>{ const t=+x.dataset.pcopy; if(!confirm(`Overwrite profile ${t+1} with profile ${cur+1}?`)) return; prof[t]=b.slice(); crv[t].set(crv[cur]); acc[t].set(acc[cur]); /* its stick curves and accelerometer too (they are kept beside the profile) */ setDirty(true,t); buildTabs(); });
+    ed.querySelectorAll("[data-pre]").forEach(x=>x.onclick=()=>{ if(!confirm("Replace this profile with the preset?")) return; const nb=emptyProfile(); PRESETS[+x.dataset.pre][1](nb); const nm=nameOf(b); prof[cur]=nb; profExtrasClear(cur); if(nm){ const e=new TextEncoder().encode(nm).slice(0,14); prof[cur].fill(0,2,16); prof[cur].set(e,2); } setDirty(); render(); });
     return;
   }
   if(sel==="dp"){
@@ -1096,7 +1096,7 @@ $("#dlgDone").onclick=()=>$("#dlg").close();
     return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom; };
   d.addEventListener("pointerdown",e=>{ downOut=outside(e); });
   d.addEventListener("click",e=>{ if(downOut&&outside(e)&&d.open) d.close(); downOut=false; }); }
-$("#dlgClear").onclick=()=>{ if(typeof sel==="number"){ prof[cur].fill(0,bOff(sel),bOff(sel)+14); prof[cur][HAPX+hapxOfOff(bOff(sel))]=0; setDirty(); render(); } };
+$("#dlgClear").onclick=()=>{ if(typeof sel==="number"){ prof[cur].fill(0,bOff(sel),bOff(sel)+14); prof[cur].fill(0,btOff(sel),btOff(sel)+6); /* its timing and haptics when / where too */ prof[cur][HAPX+hapxOfOff(bOff(sel))]=0; setDirty(); render(); } };
 $("#dlg").addEventListener("close",()=>{ layer=0; });
 $("#dlg").addEventListener("close",()=>{ sel=null; render(); });
 $("#pname").oninput=()=>{ saveName(); setDirty(); buildTabs(); };
@@ -1227,7 +1227,9 @@ async function refreshState(){
 /* the profile sends to the Xbox pad, which needs Pad output Steam + Xbox / Xbox only and a link that has one (cable, Puck with XInput, Bluetooth Xbox pad) */
 let padOutNow=null, padOutBoot=null, linkNow=null; let puckXi=null;
 function usesXbox(b){
-  for(let s=0;s<66+46+4;s++){ const o=(s<66?488+s*14:s<112?1412+(s-66)*14:SCLICK+(s-112)*14)+1; for(let k=0;k<12;k++){ const a=b[o+k]; if((a>=0xA0&&a<0xBE)||a===0xDA||a===0xDB) return true; } }
+  /* every binding: normal, shifted, shifted clicks, gyro tilt / stick diagonals, D-pad diagonals and the shifted diagonals */
+  const BO=[...Array(66).keys()].map(s=>488+s*14).concat([...Array(46).keys()].map(s=>1412+s*14),[...Array(4).keys()].map(s=>SCLICK+s*14),[...Array(12).keys()].map(s=>XBIND+s*14),[...Array(4).keys()].map(s=>DPDIAG+s*14),[...Array(12).keys()].map(s=>SDIAG+s*14));
+  for(const bo of BO){ const o=bo+1; for(let k=0;k<12;k++){ const a=b[o+k]; if((a>=0xA0&&a<0xBE)||a===0xDA||a===0xDB) return true; } }
   for(let i=0;i<4;i++) if(b[256+i*18]===12||(i>=2&&b[256+i*18]===14&&b[256+i*18+1]&8)) return true;
   for(let g=0;g<8;g++) if(b[328+g*20+2]===12||(b[328+g*20+2]===14&&b[328+g*20+3]&8)) return true;
   return false;
@@ -1487,6 +1489,9 @@ function ovLabels(){
     try{ localStorage.setItem("sc26re_menu_labels",JSON.stringify(l)); }catch(err){}
     document.querySelectorAll(`#ovLabels .ovl[data-k="${e.dataset.k}"]`).forEach(x=>{ if(x!==e) x.value=e.value; }); });
 }
+/* a profile replaced as a whole (cleared, a preset, a Steam Input import): its stick curves (with their on switch)
+ * and its accelerometer settings, kept beside the profile, go back to off too, or the old ones stay in force */
+function profExtrasClear(k){ crv[k].fill(0); acc[k].fill(0); }
 /* ---- Steam Input (.vdf) import / export: web/vdf.js ---- */
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let vImp=null, vName="";
@@ -1547,7 +1552,7 @@ function screenPx(){ const r=window.devicePixelRatio||1; return [Math.max(320,Ma
 function regionScreen(b){ const uses=[0,1,2,3].some(i=>b[256+18*i]===13)||[...Array(8).keys()].some(g=>b[328+20*g+2]===13)||b[GYX]===2;
   if(uses&&!(b[SCREEN]|b[SCREEN+1]|b[SCREEN+2]|b[SCREEN+3])){ const [w,h]=screenPx(), dv=new DataView(b.buffer,b.byteOffset); if(w!==1920) dv.setUint16(SCREEN,w,true); if(h!==1080) dv.setUint16(SCREEN+2,h,true); } }
 async function vApply(save){ const pv=vPreview(); if(!pv) return; $("#vdlg").close(); collect();
-  const done=[]; pv.r.profiles.forEach((b,k)=>{ if(b){ regionScreen(b); prof[k]=b; done.push(k); setDirty(true,k); } }); render();
+  const done=[]; pv.r.profiles.forEach((b,k)=>{ if(b){ regionScreen(b); prof[k]=b; profExtrasClear(k); done.push(k); setDirty(true,k); } }); render();
   if(!save){ $("#pstatus").innerHTML=`<span class="ok">imported into profile ${done.map(k=>k+1).join(", ")} — Save to controller writes them all</span>`; return; }
   bulk++; try{ let bad=[]; for(const k of done){ $("#pstatus").textContent=`saving profile ${k+1}…`; if(await saveSlot(k)) setDirty(false,k); else bad.push(k+1); }
     buildTabs();
@@ -1557,7 +1562,7 @@ $("#vload").onclick=()=>vApply(false); $("#vsave").onclick=()=>vApply(true); $("
 $("#vexport").onclick=()=>{ collect(); saveName(); const r=SteamVDF.exportVDF(prof.map(b=>b&&b[0]===0xA7?b:null),{title:"sc26re: "+prof.map(nameOf).filter(x=>x).join(" / ")});
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([r.text],{type:"text/plain"})); a.download="sc26re_controller_config.vdf"; a.click();
   $("#pstatus").innerHTML=`<span class="ok">exported 4 profiles as a Steam Input configuration</span>`+(r.dropped.length?` <span class="warn">— no Steam equivalent, left out: ${esc(r.dropped.join(", "))}</span>`:""); };
-$("#clear").onclick=()=>{ if(confirm(`Clear profile ${cur+1}? (Save to controller afterwards.)`)){ prof[cur]=emptyProfile(); sel=null; setDirty(); render(); } };
+$("#clear").onclick=()=>{ if(confirm(`Clear profile ${cur+1}? (Save to controller afterwards.)`)){ prof[cur]=emptyProfile(); profExtrasClear(cur); sel=null; setDirty(); render(); } };
 $("#export").onclick=()=>{ collect(); const j=JSON.stringify({sc2remap:1,name:nameOf(prof[cur]),data:Array.from(prof[cur]),...(crv[cur].some(v=>v)?{curves:Array.from(crv[cur])}:{}),...(acc[cur].some(v=>v)?{accel:Array.from(acc[cur])}:{})}); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([j],{type:"application/json"})); a.download=`sc2-remap-${(nameOf(prof[cur])||"profile"+(cur+1)).replace(/\W+/g,"_")}.json`; a.click(); };
 $("#import").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const j=JSON.parse(await f.text()); if(!j.data||(j.data.length!==PROF_SIZE&&j.data.length!==V9_SIZE&&j.data.length!==V8_SIZE&&j.data.length!==V7_SIZE&&j.data.length!==V6_SIZE)) throw new Error("not a profile file for this version"); prof[cur]=upgradeProfile(new Uint8Array(j.data)); crv[cur].fill(0); if(Array.isArray(j.curves)&&j.curves.length===CRV_SIZE) crv[cur].set(j.curves); acc[cur].fill(0); if(Array.isArray(j.accel)&&j.accel.length===ACC_SIZE) acc[cur].set(j.accel); setDirty(); render(); $("#pstatus").innerHTML='<span class="ok">imported — press Save to controller</span>'; }catch(err){ $("#pstatus").innerHTML=`<span class="err">${err.message}</span>`; } e.target.value=""; };
 
@@ -1826,13 +1831,25 @@ async function gyRead(){
     if(fwCrv){ const d=await crvRead(CRV_G); if(d){ crv[CRV_G].set(d); crvDirtyG=false; } gyCrvRender(); }
     await gmOnRefresh();
     $("#gyStatus").innerHTML='<span class="ok">read</span>';
+    gySnap();
+    /* the Profile scope shows the profile's own values: a read (after a calibration, the gyro-joystick setup) must not leave the global ones there */
+    if(gyScope()==="p") gyScopeShow();
   }catch(e){ $("#gyStatus").innerHTML=`<span class="err">${e.message}</span>`; }
 }
 async function put(n,v,save){ await cfgPut(n,v,save,true); }
+/* the Gyro tab's boxes as last read from the controller: a box the user did not touch is not written
+ * back (the controller may have changed it since: a 360° or full calibration with its buttons, Steam
+ * combinations), Save only stores what the controller has */
+const gyShown={};
+const gyVal=e=>e.type==="checkbox"?String(e.checked):e.value;
+function gySnap(){ for(const k in gyShown) delete gyShown[k]; document.querySelectorAll("#gyCards input,#gyCards select").forEach(e=>{ if(e.id) gyShown[e.id]=gyVal(e); }); }
+const gyTouched=n=>[`g_${n}`,`ga_${n}`,`g_${n}_lo`,`g_${n}_hi`].map(id=>document.getElementById(id)).filter(Boolean).some(e=>e.id in gyShown?gyVal(e)!==gyShown[e.id]:true);
+async function gyKeep(names){ for(const n of names){ await send("sc26re/"+n,0xEF); await cfgGet(n); cfgUnsaved.delete(n); } }
 async function gyWrite(save){
   try{
     for(const [n,,kind,o,scale] of GY){
       if(n==="#") continue;
+      if(!gyTouched(n)){ if(save) await gyKeep(kind==="band"?[`gyro_band_${n.slice(5)}_lo`,`gyro_band_${n.slice(5)}_hi`]:kind==="gband"?[`gm_band_${n.slice(4)}_lo`,`gm_band_${n.slice(4)}_hi`]:n==="cal360"?["gm_cal_hi","gm_cal_lo"]:[n]); continue; }
       if(kind==="band"){ const a=n.slice(5); let lo=Math.round((+gyEl(`g_${n}_lo`).value||0)*100), hi=Math.round((+gyEl(`g_${n}_hi`).value||0)*100);
         if(a==="y"){ const t=lo; lo=-hi; hi=-t; } await put(`gyro_band_${a}_lo`,Math.max(-2000,Math.min(0,lo)),save); await put(`gyro_band_${a}_hi`,Math.max(0,Math.min(2000,hi)),save); continue; }
       if(kind==="gband"){ const a=n.slice(4); await put(`gm_band_${a}_lo`,Math.max(-2000,Math.min(0,Math.round((+gyEl(`g_${n}_lo`).value||0)*100))),save); await put(`gm_band_${a}_hi`,Math.max(0,Math.min(2000,Math.round((+gyEl(`g_${n}_hi`).value||0)*100))),save); continue; }
@@ -1843,6 +1860,7 @@ async function gyWrite(save){
       await put(n,v,save);
     }
     if(gyEl("g_gyro_fsr")&&gyEl("g_gyro_fsr").value!=="") { gyGlobFsr=+gyEl("g_gyro_fsr").value; gyFsrWarn(); }
+    gySnap(); /* what is in the boxes is now on the controller */
     $("#gyStatus").innerHTML=`<span class="ok">${save?"saved":"applied until power-off"}</span>`;
   }catch(e){ $("#gyStatus").innerHTML=`<span class="err">${e.message}</span>`; }
 }
@@ -1961,7 +1979,8 @@ $("#cTrZero").onclick=async()=>{ try{ cSet("cTrStatus","keep both triggers relea
 const calTool=(path,msg)=>async()=>{ try{ await send(path,0xF0); cSet("cCalStatus",`<span class="ok">${msg}</span>`); }catch(e){ cSet("cCalStatus",`<span class="err">${e.message}</span>`); } };
 $("#cCalStart").onclick=calTool("sc26re/gm_cal_start","armed — press the calibration button (or Start turn)");
 $("#cCalTurn").onclick=calTool("sc26re/gm_cal_turn","turning… press the button (or Stop) exactly at 360°");
-$("#cCalStop").onclick=async()=>{ await calTool("sc26re/gm_cal_stop","saved")(); try{ const hi=await cfgGet("gm_cal_hi"), lo=await cfgGet("gm_cal_lo"); cSet("cCalStatus",`<span class="ok">saved — ${hi*32768+lo} counts per 360°</span>`); }catch(e){} };
+$("#cCalStop").onclick=async()=>{ await calTool("sc26re/gm_cal_stop","saved")(); try{ const hi=await cfgGet("gm_cal_hi"), lo=await cfgGet("gm_cal_lo"); cSet("cCalStatus",`<span class="ok">saved — ${hi*32768+lo} counts per 360°</span>`);
+    /* the Gyro tab's box too: a Save there would put the old value back */ const f=document.getElementById("g_cal360"); if(f) f.value=hi*32768+lo; }catch(e){} };
 $("#cCalCancel").onclick=calTool("sc26re/gm_cal_cancel","cancelled");
 $("#cChord").onchange=async e=>{ try{ await cfgSet("gyro_chord_mode",+e.target.value); const g=document.getElementById("g_gyro_chord_mode"); if(g) g.value=e.target.value;
     cSet("cGyStatus",`<span class="ok">saved — Steam + X (3 s) now runs ${+e.target.value?"drift only":"the full calibration"}</span>`); }catch(err){ cSet("cGyStatus",`<span class="err">${err.message}</span>`); } };

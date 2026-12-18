@@ -12,6 +12,12 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Mode shift on a stick or trackpad:** switching it on copies the whole mode, its scale, edge spin, radial slices, mouse region and flick haptics included (they started at their defaults).
 - **Reload / Connect** with unsaved profile changes asks before loading the controller's profiles over them.
 - **Calibration tab:** after a full calibration or a gyro reset the Gyro tab shows the new dead bands.
+- **Gyro tab, values the controller changed itself:** Save and Apply write only the boxes you changed. A 360° calibration with the controller's buttons, or one on the Calibration tab, is no longer undone by a later Save with the old counts per 360°.
+- **Profile scope on the Gyro tab:** a read (after a calibration, or Set gyro as joystick) no longer puts the global values in the boxes while the profile's own are shown.
+- **Clear profile, a preset and a Steam Input import** switch the profile's custom stick curves and accelerometer off too. The old curve stayed on for the new profile.
+- **Copy this profile to** copies its custom curves and accelerometer settings too.
+- **Clear input** also clears the input's timing and haptics when / where.
+- **Xbox pad warning** also sees Xbox actions on gyro tilt, stick and D-pad diagonals.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
 - **Gyro mouse densify** (tray icon → Gyro mouse densify: Off, 1000, 2000 (recommended) or 4000 per second): while the app runs, the gyro mouse movement comes to the app instead of a mouse report, and the app moves the cursor in smaller steps at a steady rate. The total movement stays the same. It works over USB, the Puck and Bluetooth, for the remapper's gyro mouse and the Steam + View one; when the app is closed the controller sends mouse reports again (needs firmware v51.22).
