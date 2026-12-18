@@ -21,7 +21,7 @@
 </head>
 <body>
 <main>
-  <h1>SC2 firmware test <span class="note" id="ver">p.2026-11-19b</span></h1>
+  <h1>SC2 firmware test <span class="note" id="ver">p.2026-12-18a</span></h1>
   <p class="note">Needs a <b>test build (v51 test 59 or newer; report rates right from test 60)</b>. Checks the firmware itself, not only the remapper: every setting (range, clamping, “auto”), report rates, the gyro / accelerometer at every range and rate (timestamps, sample rate, noise at rest), the settings channel under load, the pad report the firmware builds from known inputs, and the diagnostics it reports. Settings are changed <b>live only</b> (never saved) and put back. <b>Leave the controller lying still</b>; Steam can stay open (the pad report part sends sticks and triggers to it for a few seconds).</p>
   <div class="bar">
     <button id="connect">Connect controller…</button>
@@ -71,8 +71,8 @@ function linkOf(d){ if(d.productId===0x1302) return "usb"; let n=0;
   return (n>>3)===64?"bt":"puck"; }
 const LINKNAME={usb:"USB cable",bt:"Bluetooth",puck:"Puck"};
 /* the stream keeps its rate: at least 90 % of what this link gave at the start (cable: of 1000/s) */
-function rateOk(s,want=RR){ const exp=Math.min(want,BASE); const ok=(s.rate||0)>exp*0.9 && (LINK!=="usb"||s.seqgap===0);
-  return [ok, `${(s.rate||0).toFixed(0)}/s (expected ≥ ${(exp*0.9).toFixed(0)}), sequence gaps ${s.seqgap}${LINK!=="usb"?" (radio: info only)":""}`]; }
+function rateOk(s,want=RR,f=0.9){ const exp=Math.min(want,BASE); const ok=(s.rate||0)>exp*f && (LINK!=="usb"||s.seqgap===0);
+  return [ok, `${(s.rate||0).toFixed(0)}/s (expected ≥ ${(exp*f).toFixed(0)}), sequence gaps ${s.seqgap}${LINK!=="usb"?" (radio: info only)":""}`]; }
 
 async function pick(list){
   for(const d of list){ if(d.vendorId!==0x28de||!d.collections.some(c=>c.featureReports&&c.featureReports.length)) continue;
@@ -200,7 +200,8 @@ async function testLoad(){
   for(let i=0;i<300;i++){ try{ const b=await read("sc26re/rmp_diag"); if(b.length<6) errs++; }catch(e){ errs++; } }
   const s=stats(await capP);
   check("300 settings reads in a row", errs===0, `${errs} failed, ${retries-before} retried, ${((performance.now()-t0)/300).toFixed(1)} ms each`);
-  check("the pad report keeps its rate while the page talks to the controller", ...rateOk(s));
+  /* over a radio the settings replies share the link's air time with the pad report: 85 %, as for the report rates */
+  check("the pad report keeps its rate while the page talks to the controller", ...rateOk(s,RR,LINK==="usb"?0.9:0.85));
 }
 
 async function testPadReport(){
