@@ -54,6 +54,18 @@ void remap_hwtest_ended(void);
 void remap_hwtest_started(void);
 /* main loop timing (us): hardware_read_report incl. its wait, remap_process, the time since the last pass */
 void hwtest_perf(uint32_t read_us, uint32_t remap_us, uint32_t gap_us);
+/* report loop by stage (sc26re/perf3, perf3m): the time since the previous mark goes to stage i */
+enum
+{
+	HWT_SEG_TAIL, HWT_SEG_BUTTONS, HWT_SEG_IMU, HWT_SEG_HAPTICS, HWT_SEG_ANALOG, HWT_SEG_OLYMPUS, HWT_SEG_PRE,
+	HWT_SEG_REMAP, HWT_SEG_POST, HWT_SEG_RATE, HWT_SEG_SEND, HWT_SEG_LIZARD, HWT_SEG_WAIT, HWT_SEG_N
+};
+void hwtest_seg(int i);
+#ifdef CONFIG_IBEX_HWTEST
+#define HWT_SEG(i) hwtest_seg(i)
+#else
+#define HWT_SEG(i) ((void)0)
+#endif
 uint32_t hwtest_dwt(void);
 
 void hwtest_buffer_lost(void);

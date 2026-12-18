@@ -343,8 +343,62 @@ uint32_t hwtest_dwt(void)
 uint32_t hwtest_dwt(void) { return 0; }
 #endif
 
+/* the report loop by stage: running sums since power-on (a repeated read does not lose a window)
+ * and the longest stage since the last read of sc26re/perf3m */
+static uint64_t seg_cyc[HWT_SEG_N];
+static uint32_t seg_max[HWT_SEG_N], seg_passes, seg_sent, seg_last;
+
+void hwtest_seg(int i)
+{
+#ifndef SC26RE_SIM
+	uint32_t now = k_cycle_get_32(), d = now - seg_last;
+
+	seg_last = now;
+	if(i == HWT_SEG_TAIL)
+	{
+		seg_passes++;
+	}
+	if(i == HWT_SEG_SEND)
+	{
+		seg_sent++;
+	}
+	if(i >= 0 && i < HWT_SEG_N && d < 0x40000000U)
+	{
+		seg_cyc[i] += d;
+		seg_max[i] = MAX(seg_max[i], d);
+	}
+#else
+	ARG_UNUSED(i);
+#endif
+}
+
 bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 {
+#ifndef SC26RE_SIM
+	if(strcmp(path, "sc26re/perf3") == 0 && capacity >= 4 + 4 * HWT_SEG_N)
+	{
+		/* passes, then each stage's total in us since power-on (le32, wraps) */
+		sys_put_le32(seg_passes, &buf[0]);
+		for(int i = 0; i < HWT_SEG_N; ++i)
+		{
+			sys_put_le32((uint32_t)k_cyc_to_us_floor64(seg_cyc[i]), &buf[4 + 4 * i]);
+		}
+		*len = 4 + 4 * HWT_SEG_N;
+		return true;
+	}
+	if(strcmp(path, "sc26re/perf3m") == 0 && capacity >= 4 + 2 * HWT_SEG_N)
+	{
+		/* reports handed to the links (le32, since power-on), each stage's longest in us since the last read */
+		sys_put_le32(seg_sent, &buf[0]);
+		for(int i = 0; i < HWT_SEG_N; ++i)
+		{
+			sys_put_le16((uint16_t)MIN(k_cyc_to_us_floor32(seg_max[i]), 0xFFFFU), &buf[4 + 2 * i]);
+			seg_max[i] = 0;
+		}
+		*len = 4 + 2 * HWT_SEG_N;
+		return true;
+	}
+#endif
 #ifndef SC26RE_SIM
 #endif
 #ifndef SC26RE_SIM

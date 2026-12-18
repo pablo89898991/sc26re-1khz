@@ -797,6 +797,7 @@ int main(void)
 #ifdef CONFIG_IBEX_HWTEST
 		uint32_t perf_c0 = k_cycle_get_32();
 #endif
+		HWT_SEG(HWT_SEG_TAIL);
 		boot_crumb(1);
 		hardware_read_report(&current);
 		boot_crumb(2);
@@ -938,12 +939,14 @@ int main(void)
 #ifdef CONFIG_IBEX_HWTEST
 			uint32_t perf_c2 = k_cycle_get_32();
 #endif
+			HWT_SEG(HWT_SEG_PRE);
 			remap_process(&current, remap_last_us ? (float)(remap_now_us - remap_last_us) * 1e-6f : 0.001f);
 #ifdef CONFIG_IBEX_HWTEST
 			/* loop timing for sc26re/perf: the wait + scan, the remapper pass */
 			hwtest_perf(k_cyc_to_us_floor32(perf_c1 - perf_c0), k_cyc_to_us_floor32(k_cycle_get_32() - perf_c2),
 			            (uint32_t)(remap_now_us - remap_last_us));
 #endif
+			HWT_SEG(HWT_SEG_REMAP);
 			remap_last_us = remap_now_us;
 			gyro_mouse_joystick(&current);
 			/* the gyro mouse's buttons (its chord, ratchet, quick turns, 360 calibration) leave
@@ -980,6 +983,7 @@ int main(void)
 				xinput_send(&current, remap_xbox_buttons());
 			}
 			xinput_neutral_pad(&current);
+			HWT_SEG(HWT_SEG_POST);
 		}
 		bool changed = first || memcmp(&current, &previous, sizeof(current)) != 0 ||
 		               transport_ble_input_held();
@@ -1026,6 +1030,7 @@ int main(void)
 		}
 		hardware_store_state(&current);
 		imu_keep_on(gyro_mouse_enabled());
+		HWT_SEG(HWT_SEG_RATE);
 		if(changed || refresh_due || esb_state_boundary)
 		{
 			if(changed && (current.buttons & ~previous.buttons) != 0U)
@@ -1046,15 +1051,18 @@ int main(void)
 			}
 			previous = current;
 			first = false;
+			HWT_SEG(HWT_SEG_SEND);
 		}
 		/* OFW sends the full state before waking lizard input processing. */
 		if(!remap_enabled())
 		{
 			lizard_update(&current);
 		}
+		HWT_SEG(HWT_SEG_LIZARD);
 
 		boot_crumb(5);
 		hardware_wait_for_change();
+		HWT_SEG(HWT_SEG_WAIT);
 		boot_crumb(6);
 		watchdog_feed();
 		boot_guard_loop();

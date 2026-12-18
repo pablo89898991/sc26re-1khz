@@ -10,6 +10,7 @@
 #include <zephyr/sys/util.h>
 
 #include "analog.h"
+#include "hwtest.h"
 #include "calibration.h"
 #include "controller.h"
 #include <hal/nrf_power.h>
@@ -226,10 +227,13 @@ void hardware_read_report(struct controller_report *report)
 	memset(report, 0, sizeof(*report));
 
 	report->buttons = hardware_read_buttons();
+	HWT_SEG(HWT_SEG_BUTTONS);
 
 	int err = imu_read_report(report);
 
+	HWT_SEG(HWT_SEG_IMU);
 	haptics_gyro_update(report->gyro_x, report->gyro_y, report->gyro_z);
+	HWT_SEG(HWT_SEG_HAPTICS);
 	if(err && imu_scan_error_logs < 8)
 	{
 		imu_scan_error_logs++;
@@ -246,9 +250,11 @@ void hardware_read_report(struct controller_report *report)
 	}
 #endif
 
+	HWT_SEG(HWT_SEG_ANALOG);
 #if CONFIG_IBEX_OLYMPUS
 	olympus_read_report(report);
 #endif
+	HWT_SEG(HWT_SEG_OLYMPUS);
 #if CONFIG_IBEX_IMU_DEBUG_IN_QUAT
 	imu_debug_note_scan_us(k_cyc_to_us_floor32(k_cycle_get_32() - scan_t0));
 #endif
