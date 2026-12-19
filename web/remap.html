@@ -564,6 +564,11 @@ const grpText=(b,s,g)=>grpTextO(b,bOff(s),g);
 function bindTextO(o){
   const b=prof[cur], m=b[o], main=grpTextO(b,o,0);
   let t=main||'<span class="none">—</span>';
+  /* cycle: each press taps the next set, the other mode bits do nothing (the editor hides them) */
+  if(m&64){ const sets=[0,1,2].map(g=>grpTextO(b,o,g)).filter(Boolean);
+    t=(sets.length?sets.join(" → "):'<span class="none">—</span>')+" <em>(cycle)</em>";
+    if(b[o+13]>>2) t+=` <em>(with ${(SHBTN.find(([v])=>v===(b[o+13]>>2))||[0,"?"])[1]})</em>`;
+    return t; }
   if(m&1){ const h=grpTextO(b,o,1); if(h) t+=` <em>hold:</em> ${h}`; }
   if(m&2&&!(m&16)){ const d=grpTextO(b,o,2); if(d) t+=` <em>double:</em> ${d}`; }
   if(m&16){ const d=grpTextO(b,o,2); if(d) t+=` <em>release:</em> ${d}`; }

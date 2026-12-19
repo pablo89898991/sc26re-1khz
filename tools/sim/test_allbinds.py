@@ -75,6 +75,13 @@ for s in SOURCES:
     except Exception as ex:
         check(f"source {s}", False, "threw " + repr(ex))
 
+# ---- gyro tilt (the gyro's tilt mode): forward, back, left, right, from the accelerometer's gravity
+for src, kw in ((66, dict(ay=-9000, az=13000)), (67, dict(ay=9000, az=13000)), (68, dict(ax=9000, az=13000)), (69, dict(ax=-9000, az=13000))):
+    p = Profile(); p.flags(PF_GYRO); p.gyx(mode=1); p.bind(src, key("k"))
+    m = Sim(); m.use(p); m.set(ax=0, ay=0, az=16000); m.run(30)
+    e1 = m.run(40, **kw); e2 = m.run(40, ax=0, ay=0, az=16000)
+    check(f"gyro tilt source {src} fires and lets go", bool(e1.kbd()) and key("k") in e1.kbd()[-1] and bool(e2.kbd()) and e2.kbd()[-1] == (), f"{e1.kbd()} {e2.kbd()}")
+
 # ---- the same sources in a mode shift (shift button: L5), where their group has one
 SHIFT_GROUPS = [[0, 1, 2, 3], [13, 10, 12, 11], [30, 31, 32, 33, 60], [34, 35, 36, 37, 61],
                 [38, 39, 40, 41, 46, 47, 48, 49, 54, 55, 62, 64], [42, 43, 44, 45, 50, 51, 52, 53, 56, 57, 63, 65], [58, 27], [59, 23]]
