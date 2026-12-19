@@ -10,7 +10,7 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Controller settings:** if the power-on chime cannot be written, the page says so instead of "saved".
 - **Trackpad 3 × 3 grid:** a grid with the default lines showed them all in the centre (the controller uses thirds); the lines can no longer cross, so no column or row is left without a zone.
 - **Mode shift on a stick or trackpad:** switching it on copies the whole mode, its scale, edge spin, radial slices, mouse region and flick haptics included (they started at their defaults).
-- **Reload / Connect** with unsaved profile changes asks before loading the controller's profiles over them.
+- **Reload / Connect** with unsaved profile changes asks before loading the controller's profiles over them; kept, they are saved with their curves and accelerometer settings too.
 - **Calibration tab:** after a full calibration or a gyro reset the Gyro tab shows the new dead bands.
 - **Gyro tab, values the controller changed itself:** Save and Apply write only the boxes you changed. A 360° calibration with the controller's buttons, or one on the Calibration tab, is no longer undone by a later Save with the old counts per 360°.
 - **Profile scope on the Gyro tab:** a read (after a calibration, or Set gyro as joystick) no longer puts the global values in the boxes while the profile's own are shown.

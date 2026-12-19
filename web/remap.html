@@ -1379,7 +1379,11 @@ async function readProfile(p){ const b=new Uint8Array(PROF_SIZE);
   return b[1]===6?upgradeProfile(b.slice(0,V6_SIZE)):b[1]===7?upgradeProfile(b.slice(0,V7_SIZE)):b[1]===8?upgradeProfile(b.slice(0,V8_SIZE)):b[1]===9?upgradeProfile(b.slice(0,V9_SIZE)):b; }
 let bulk=0; /* reading / saving profiles: the live polls wait (they share the link with it) */
 async function readAll(ask){
-  if(ask&&dirtyP.size&&!confirm(`Load the profiles from the controller? Your unsaved changes (profile ${[...dirtyP].sort().map(k=>k+1).join(", ")}) are lost.`)) return;
+  if(ask&&dirtyP.size&&!confirm(`Load the profiles from the controller? Your unsaved changes (profile ${[...dirtyP].sort().map(k=>k+1).join(", ")}) are lost.`)){
+    /* kept: still learn whether this firmware takes curves and accelerometer settings, so Save writes them too */
+    if(fwCrv===null) try{ fwCrv=!!await crvRead(0); }catch(e){ fwCrv=false; }
+    if(fwAcc===null) try{ fwAcc=!!await accRead(0); }catch(e){ fwAcc=false; }
+    render(); return; }
   bulk++;
   try{ $("#pstatus").textContent="reading…";
     for(let p=0;p<4;p++){ const b=await readProfile(p); prof[p]=b[0]===0xA7&&b[1]===PROF_VER?b:emptyProfile(); }
