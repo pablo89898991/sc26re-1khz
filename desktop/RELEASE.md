@@ -24,6 +24,8 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Gyro tab and Controller settings:** Apply and Save say “applying…” / “saving…” while they run (a few seconds over the Puck or Bluetooth).
 - **Chord:** the list no longer offers LT / RT soft pull. The firmware takes only buttons as a chord, so a binding chorded with a soft pull never fired (a mode shift by soft pull works as before). A profile that has one shows it marked, to pick a button instead.
 - **Cycle bindings** show every set in the list (A → B → C), not just the first one, and no more “hold” / “turbo” labels that do not apply with cycle.
+- **Macro steps and accelerometer gestures** no longer offer the wheel, profile switches or starting a macro: the firmware holds their actions for a time and those fire only on a press, so they did nothing there. One a profile already has is shown, marked.
+- **Dead zones shown as the firmware uses them:** a stick as a D-pad, its radial menu and Single button count at least 5 %, a trackpad radial menu's centre at least 20 % (a stick radial menu with 0 showed 30 %).
 - **How it works:** the remapper works over Bluetooth too.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**

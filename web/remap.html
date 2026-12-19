@@ -445,6 +445,12 @@ const OPTS=(()=>{
   h+='<optgroup label="Macros (this profile)">'+[0,1,2,3].map(m=>`<option value="${0xC8+m}">Run macro ${m+1}</option>`).join("")+'</optgroup>';
   return h;
 })();
+/* macro steps and accelerometer gestures hold their actions for a time: the firmware has no wheel notch,
+ * profile switch or macro start there (those fire on a press only), so they are not offered; one a profile
+ * already has is shown, marked */
+const NOT_HELD=a=>(a>=0x72&&a<=0x75)||(a>=0xC0&&a<0xC4)||(a>=0xC8&&a<0xCC);
+const OPTS_HELD=OPTS.replace(/<option value="(\d+)">[^<]*<\/option>/g,(m,v)=>NOT_HELD(+v)?"":m).replace(/<optgroup label="Macros \(this profile\)"><\/optgroup>/,"");
+const optsHeld=v=>OPTS_HELD+(v&&NOT_HELD(v)?`<option value="${v}">${SCA.name(v)} — does not work here: pick another</option>`:"");
 const AIDX={ls:0,rs:1,lp:2,rp:3}, ANAME={ls:"Left stick",rs:"Right stick",lp:"Left trackpad",rp:"Right trackpad"};
 const isPad=an=>an==="lp"||an==="rp";
 /* mode shift groups (same order as remap_shift_src in app/src/remap.c) */
@@ -818,7 +824,7 @@ function editor(){
     $("#dlgClear").style.display="none";
     const mm=+(window.macroSel||0), mo=k=>128+mm*32+k*2;
     let steps=""; for(let k=0;k<16;k++){ const a=b[mo(k)], t=b[mo(k)+1]; if(k>0&&!b[mo(k-1)]&&!b[mo(k-1)+1]) break;
-      steps+=`<div class="grp"><span>${k+1}</span><select data-ma="${k}">${OPTS}</select><input type="number" class="num" data-mt="${k}" min="0" max="2550" step="10" value="${t*10}" style="width:80px"> <span class="note">ms</span></div>`; }
+      steps+=`<div class="grp"><span>${k+1}</span><select data-ma="${k}">${optsHeld(a)}</select><input type="number" class="num" data-mt="${k}" min="0" max="2550" step="10" value="${t*10}" style="width:80px"> <span class="note">ms</span></div>`; }
     ed.innerHTML=`<h4>Profile ${cur+1} settings</h4>
       ${slider("phold",U16(118)||250,100,1000,10,"Long press time","ms","how long to hold for “long press”")}
       ${slider("pdbl",U16(120)||250,100,600,10,"Double press window","ms","time for the second press")}
@@ -912,7 +918,8 @@ function editor(){
       h+=`<div class="row2"><label></label><label class="note"><input type="checkbox" id="srep"${b[o+1]&8?" checked":""}> a long swipe fires again (every swipe length)</label></div>`;
     }
     if(m===1||m===2||m===5||(m===4&&pad)||(m===3&&!pad)||(m===4&&!pad))
-      h+=pct("dzi",P(2),0,90,pad?"Dead zone (centre)":"Dead zone",m===1||m===2?"how far before a direction fires":pad?"finger inside it = nothing":"");
+      /* a stick as a D-pad: the firmware counts at least 5 % (below that the stick's own noise) */
+      h+=pct("dzi",!pad&&(m===1||m===2)?Math.max(5,P(2)):P(2),!pad&&(m===1||m===2)?5:0,90,pad?"Dead zone (centre)":"Dead zone",m===1||m===2?"how far before a direction fires":pad?"finger inside it = nothing":"");
     if(m===2) h+=diagHtml(AIDX[an]+1,useShift(g)?1:0);
     if(m===3) h+=slider("asp",sp,pad?50:50,pad?20000:10000,10,"Sensitivity",pad?"counts / swipe":"counts / s",pad?"mouse counts for a swipe across the whole pad":"mouse counts per second at full tilt");
     if(m===3&&!pad&&!ccust) h+=slider("crv",cv||2,0.01,4,0.01,"Response curve","×","2.0 default · 1.0 linear");
@@ -924,7 +931,7 @@ function editor(){
     if(m===7&&b[o+8]&3) h+=slider("aflk",(prof[cur][anxOff(an)+7]>>3)*5||30,5,155,5,"Haptics every","°","of turning the flick stick");
     if(pad&&m===10){
       h+=slider("asp",Math.max(2,Math.min(10,sp||8)),2,10,1,"Slices","","1 = top, then clockwise");
-      h+=pct("dzi",P(2)||20,5,80,"Centre (cancel)","lift inside it = nothing");
+      h+=pct("dzi",Math.max(20,P(2)),20,80,"Centre (cancel)","lift inside it = nothing"); /* the firmware takes at least 20 % */
       h+=`<p class="note wrap">Touch and slide to a slice (zone haptics tick at each slice), lift to choose it — or with “Works while: clicked” choose it with the click. Shown on screen by the Overlay tab; also found by feel.</p>`;
     }
     if(pad&&m===3){
@@ -935,11 +942,11 @@ function editor(){
     const xo=anxOff(an), XU=k=>U16(xo+k);
     if(!pad&&m===10){
       h+=slider("xsl",prof[cur][xo+6]||8,2,8,1,"Slices","","1 = up, then clockwise; 4 = up / right / down / left, 8 adds the diagonals");
-      h+=pct("dzi",P(2)||30,10,90,"Centre (cancel)","inside it nothing is chosen");
+      h+=pct("dzi",Math.max(5,P(2)),5,90,"Centre (cancel)","inside it nothing is chosen"); /* 0: the firmware's 5 % */
       h+=`<div class="row2"><label>Chooses</label><select id="xact"><option value="0">when the stick comes back to the centre</option><option value="1">on the stick click</option></select></div>`;
       h+=`<p class="note wrap">Point the stick at a slice and let it go back to the centre (or click) to choose it. Shown on screen by the Overlay tab; also found by feel.</p>`;
     }
-    if(!pad&&m===11){ h+=pct("dzi",P(2)||30,5,95,"Pushed past","how far before it counts as pressed"); h+=`<p class="note wrap">The whole stick is one button: bind “Whole stick” below — long / double / turbo and the rest work as on any button.</p>`; }
+    if(!pad&&m===11){ h+=pct("dzi",Math.max(5,P(2)),5,95,"Pushed past","how far before it counts as pressed"); h+=`<p class="note wrap">The whole stick is one button: bind “Whole stick” below — long / double / turbo and the rest work as on any button.</p>`; }
     if(m===13){
       const any=prof[cur][xo+8]|prof[cur][xo+9]|prof[cur][xo+10]|prof[cur][xo+11], R=(k,d)=>any?prof[cur][xo+8+k]:d;
       h+=slider("rgx",R(0,50),0,100,1,"Area centre X","% of the screen","")+slider("rgy",R(1,50),0,100,1,"Area centre Y","% of the screen","0 = top")+
@@ -1354,7 +1361,7 @@ function accHtml(p){ if(!fwAcc) return "";
   const gs=v.getUint16(10,true)||100;
   h+=`<div class="row2"><label>Gestures</label><span class="note">a quick jolt of the controller taps its actions (${ACC_GEST_MS} ms)</span><small>a jab and its stop count once; 4 jolts back and forth within 0.8 s are a shake</small></div>
     <div class="row2"><label>Sensitivity</label><input type="number" id="acgs" class="num" min="10" max="1000" step="1" value="${gs}" style="width:90px"> <span class="note">%</span><small id="acgsN">fires at a jolt of ${(ACC_GEST_G*100/gs).toFixed(2)} g (100 % = ${ACC_GEST_G} g)</small></div>
-    ${ACC_GESTS.map((n,k)=>`<div class="grp"><span>${n}</span><select data-ga="${k}:0">${OPTS}</select><select data-ga="${k}:1">${OPTS}</select></div>`).join("")}`;
+    ${ACC_GESTS.map((n,k)=>`<div class="grp"><span>${n}</span><select data-ga="${k}:0">${optsHeld(acc[p][12+2*k])}</select><select data-ga="${k}:1">${optsHeld(acc[p][13+2*k])}</select></div>`).join("")}`;
   h+=`<div class="row2"><label>With the gyro</label><select id="acgy"><option value="0">always works</option><option value="128">off while the gyro aims</option><option value="192">off while the gyro aims, works with “always”</option></select><small>gestures and tilt, with the gyro mouse / joystick on. “Aims”: its activation held (e.g. the stick touched); with activation “always” it aims all the time it is on — the last choice keeps the accelerometer working then. The gyro mouse off or not set: always works</small></div>
     <p class="note wrap">The centre is how you hold the controller when the profile becomes active (switch profiles or turn the remapper off and on to centre it again). It does not drift: it comes from gravity. While something here is on, the motion sensor stays on.</p>`;
   return h; }
