@@ -22,6 +22,7 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Saving and loading profiles one at a time:** Save to controller clicked again, Reload or a Steam Input import during a save waits for it to finish (two uploads went to the controller at once, mixed).
 - **Profile scope on the Gyro tab:** a profile without gyro settings of its own shows the global ones, not the previous profile's own (ticking “its own gyro settings” copies what is shown).
 - **Gyro tab and Controller settings:** Apply and Save say “applying…” / “saving…” while they run (a few seconds over the Puck or Bluetooth).
+- **Chord:** the list no longer offers LT / RT soft pull. The firmware takes only buttons as a chord, so a binding chorded with a soft pull never fired (a mode shift by soft pull works as before). A profile that has one shows it marked, to pick a button instead.
 - **How it works:** the remapper works over Bluetooth too.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
