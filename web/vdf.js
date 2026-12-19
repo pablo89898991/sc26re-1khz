@@ -139,7 +139,7 @@
   function emptyProfile(name) {
     const b = new Uint8Array(PROF_SIZE), dv = new DataView(b.buffer);
     b[0] = 0xA7; b[1] = 10;
-    const nm = new TextEncoder().encode(String(name || "").slice(0, 13)); b.set(nm.slice(0, 13), 2);
+    { /* up to 13 bytes, cut at a whole character */ const e = new TextEncoder(); let o = 2; for (const ch of String(name || "")) { const n = e.encode(ch); if (o + n.length > 15) break; b.set(n, o); o += n.length; } }
     dv.setUint16(18, 5000, true); dv.setUint16(20, 5000, true);
     for (let j = 0; j < 2; j++) { dv.setInt16(22 + j * 8, -3333, true); dv.setInt16(24 + j * 8, 3333, true); dv.setInt16(26 + j * 8, 3333, true); dv.setInt16(28 + j * 8, -3333, true); }
     for (let i = 0; i < 4; i++) { const o = AN_OFF(i); dv.setUint16(o + 2, i >= 2 ? 2000 : 0, true); dv.setUint16(o + 6, i >= 2 ? 1200 : 1500, true); dv.setUint16(o + 16, 3000, true); }

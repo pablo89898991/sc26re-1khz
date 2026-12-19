@@ -556,7 +556,9 @@ function buildTabs(){ try{ localStorage.setItem("sc26re_prof_names",JSON.stringi
   if(typeof ovLabels==="function"&&!$("#v_ovl").hidden) ovLabels();
   if(typeof gyScopeShow==='function'&&document.getElementById('gyScope')&&$("#gyScope").value==="p") setTimeout(gyScopeShow,0); if(typeof gyFsrWarn==='function') setTimeout(gyFsrWarn,0); $("#tabs").innerHTML=[0,1,2,3].map(i=>`<button class="tab${i===cur?" on":""}" data-p="${i}">Profile ${i+1}${nameOf(prof[i])?": "+nameOf(prof[i]):""}</button>`).join(""); document.querySelectorAll("#tabs .tab").forEach(b=>b.onclick=()=>{ saveName(); cur=+b.dataset.p; render(); }); }
 function nameOf(b){ return new TextDecoder().decode(b.slice(2,16)).replace(/\0.*$/,""); }
-function saveName(){ const b=prof[cur]; b[0]=0xA7; b[1]=PROF_VER; const nm=new TextEncoder().encode($("#pname").value.slice(0,13)); b.fill(0,2,16); b.set(nm.slice(0,13),2); }
+/* a name in up to 13 bytes of UTF-8, cut at a whole character (Polish letters take 2 bytes: a cut one read back as “�”) */
+function nameBytes(t){ const e=new TextEncoder(); let out=new Uint8Array(0); for(const ch of String(t||"")){ const n=e.encode(ch); if(out.length+n.length>13) break; const o=new Uint8Array(out.length+n.length); o.set(out); o.set(n,out.length); out=o; } return out; }
+function saveName(){ const b=prof[cur]; b[0]=0xA7; b[1]=PROF_VER; b.fill(0,2,16); b.set(nameBytes($("#pname").value),2); }
 function grpTextO(b,o,g){ return [0,1,2,3].map(i=>ACTNAME(b[o+1+g*4+i])).filter(x=>x).join(" + "); }
 const grpText=(b,s,g)=>grpTextO(b,bOff(s),g);
 function bindTextO(o){
@@ -833,7 +835,7 @@ function editor(){
     ed.querySelectorAll("[data-mt]").forEach(x=>{ const k=+x.dataset.mt; x.onchange=()=>{ b[mo(k)+1]=Math.max(0,Math.min(255,Math.round(+x.value/10))); setDirty(); render(); }; });
     $("#mclear").onclick=()=>{ b.fill(0,mo(0),mo(0)+32); setDirty(); render(); };
     ed.querySelectorAll("[data-pcopy]").forEach(x=>x.onclick=()=>{ const t=+x.dataset.pcopy; if(!confirm(`Overwrite profile ${t+1} with profile ${cur+1}?`)) return; prof[t]=b.slice(); crv[t].set(crv[cur]); acc[t].set(acc[cur]); /* its stick curves and accelerometer too (they are kept beside the profile) */ setDirty(true,t); buildTabs(); });
-    ed.querySelectorAll("[data-pre]").forEach(x=>x.onclick=()=>{ if(!confirm("Replace this profile with the preset?")) return; const nb=emptyProfile(); PRESETS[+x.dataset.pre][1](nb); const nm=nameOf(b); prof[cur]=nb; profExtrasClear(cur); if(nm){ const e=new TextEncoder().encode(nm).slice(0,14); prof[cur].fill(0,2,16); prof[cur].set(e,2); } setDirty(); render(); });
+    ed.querySelectorAll("[data-pre]").forEach(x=>x.onclick=()=>{ if(!confirm("Replace this profile with the preset?")) return; const nb=emptyProfile(); PRESETS[+x.dataset.pre][1](nb); const nm=nameOf(b); prof[cur]=nb; profExtrasClear(cur); if(nm){ prof[cur].fill(0,2,16); prof[cur].set(nameBytes(nm),2); } setDirty(); render(); });
     return;
   }
   if(sel==="dp"){
