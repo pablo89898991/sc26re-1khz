@@ -18,7 +18,9 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Copy this profile to** copies its custom curves and accelerometer settings too.
 - **Clear input** also clears the input's timing and haptics when / where.
 - **Xbox pad warning** also sees Xbox actions on gyro tilt, stick and D-pad diagonals.
-- **Profile names with Polish (or other non-English) letters** are cut at a whole letter: a name filling all 13 bytes no longer ends in “�” (also for Steam Input imports).
+- **Profile names with Polish (or other non-English) letters** are cut at a whole letter: a name filling all 13 bytes no longer ends in “�” (also for Steam Input imports), and the name box shows at once what fits.
+- **Saving and loading profiles one at a time:** Save to controller clicked again, Reload or a Steam Input import during a save waits for it to finish (two uploads went to the controller at once, mixed).
+- **How it works:** the remapper works over Bluetooth too.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
 - **Gyro mouse densify** (tray icon → Gyro mouse densify: Off, 1000, 2000 (recommended) or 4000 per second): while the app runs, the gyro mouse movement comes to the app instead of a mouse report, and the app moves the cursor in smaller steps at a steady rate. The total movement stays the same. It works over USB, the Puck and Bluetooth, for the remapper's gyro mouse and the Steam + View one; when the app is closed the controller sends mouse reports again (needs firmware v51.22).
