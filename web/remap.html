@@ -1855,7 +1855,7 @@ function gySnap(){ for(const k in gyShown) delete gyShown[k]; document.querySele
 const gyTouched=n=>[`g_${n}`,`ga_${n}`,`g_${n}_lo`,`g_${n}_hi`].map(id=>document.getElementById(id)).filter(Boolean).some(e=>e.id in gyShown?gyVal(e)!==gyShown[e.id]:true);
 async function gyKeep(names){ for(const n of names){ await send("sc26re/"+n,0xEF); await cfgGet(n); cfgUnsaved.delete(n); } }
 async function gyWrite(save){
-  try{
+  try{ $("#gyStatus").textContent=save?"saving…":"applying…"; /* over the Puck or Bluetooth it takes a few seconds */
     for(const [n,,kind,o,scale] of GY){
       if(n==="#") continue;
       if(!gyTouched(n)){ if(save) await gyKeep(kind==="band"?[`gyro_band_${n.slice(5)}_lo`,`gyro_band_${n.slice(5)}_hi`]:kind==="gband"?[`gm_band_${n.slice(4)}_lo`,`gm_band_${n.slice(4)}_hi`]:n==="cal360"?["gm_cal_hi","gm_cal_lo"]:[n]); continue; }
@@ -1930,7 +1930,7 @@ async function lvRead(){
   }catch(e){ $("#lvStatus").innerHTML=`<span class="err">${e.message}</span>`; }
 }
 async function lvWrite(save){ let chimeErr="";
-  try{
+  try{ $("#lvStatus").textContent=save?"saving…":"applying…";
     const cv=[0,1,2].map(k=>lvE("lvau_cap:"+k).checked?0:Math.max(0,Math.round(+lvE("lv_cap:"+k).value||0)));
     if(cv[0]&&cv[1]&&cv[1]>=cv[0]) throw new Error("stick touch “off” must be below “on”");
     if(lvE("lv_cap:0").value!==""||cv.every(x=>x===0)&&lvE("lvau_cap:0").checked){ const le=x=>[x&255,(x>>8)&255]; const want=[...le(cv[0]),...le(cv[1]),...le(cv[2])];
@@ -2040,7 +2040,10 @@ function gyScopeShow(){ const p=gyScope()==="p", b=prof[cur];
   $("#gyPflags").hidden=!p; $("#gySave").hidden=p; $("#gyApply").textContent=p?"Put in profile":"Apply"; $("#gyOwn").checked=(b[17]&2)!==0; $("#gyAuto").checked=(b[17]&4)!==0;
   $("#gyScopeNote").innerHTML=p?`Profile ${cur+1}${nameOf(b)?" “"+nameOf(b)+"”":""}: its own gyro range, gyro mouse / joystick, activation, ratchet and quick turns (greyed settings are global). <b>Apply</b> puts the values in the profile — then <b>Save to controller</b> on “Buttons &amp; profiles”.`
     :`Global: used by every profile that has no gyro settings of its own (and when the remapper is off) — the same settings as in the report meter. <b>Apply</b> = until power-off, <b>Save</b> = kept.`;
-  gyInputs(p); if(p){ if(b[17]&2) gyFromProfile(); } gyFsrWarn(); gyCrvRender(); }
+  gyInputs(p); if(p){ if(b[17]&2) gyFromProfile(); else gyShowGlobal(); } gyFsrWarn(); gyCrvRender(); }
+/* a profile without gyro settings of its own uses the global ones: show those (as last read), not the
+ * previous profile's own (ticking "its own gyro settings" copies what is shown) */
+function gyShowGlobal(){ for(const [id,v] of Object.entries(gyShown)){ const e=document.getElementById(id); if(!e) continue; if(e.type==="checkbox") e.checked=v==="true"; else e.value=v; } }
 $("#gyScope").onchange=async()=>{ if(gyScope()==="g") await gyRead(); gyScopeShow(); };
 $("#gyOwn").onchange=e=>{ const b=prof[cur]; if(e.target.checked&&!(b[17]&2)) gyToProfile(); b[17]=(b[17]&~2)|(e.target.checked?2:0); setDirty(); gyScopeShow(); };
 $("#gyAuto").onchange=e=>{ const b=prof[cur]; b[17]=(b[17]&~4)|(e.target.checked?4:0); setDirty(); };

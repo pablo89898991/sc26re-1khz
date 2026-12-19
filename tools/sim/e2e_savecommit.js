@@ -41,7 +41,7 @@ const apply = (name, v) => feature(0xEE, 'sc26re/' + name, [v & 255, (v >> 8) & 
    * buttons): a Save of another box must not put the page's old value back */
   await pg.click('[data-v="gyro"]');
   await feature(0xEE, 'sc26re/gm_cal_lo', [0x40, 0x1f]); await feature(0xEF, 'sc26re/gm_cal_lo'); /* 8000 */
-  await pg.fill('#g_gm_sens', '2.5'); await pg.click('#gySave');
+  await pg.fill('#g_gm_sens', '2.5'); await pg.evaluate(() => { document.querySelector('#gyStatus').textContent = ''; }); await pg.click('#gySave');
   await pg.waitForFunction(() => /saved|err/.test(document.querySelector('#gyStatus').textContent), null, { timeout: 60000 }).catch(() => {});
   await post('/restart', '{}'); await new Promise(r => setTimeout(r, 300));
   check('a changed box is saved', (await fw('gm_sens')) === 250, String(await fw('gm_sens')));
@@ -49,6 +49,11 @@ const apply = (name, v) => feature(0xEE, 'sc26re/' + name, [v & 255, (v >> 8) & 
   /* a cleared profile: its stick curves go off too */
   const cleared = await pg.evaluate(() => { crvSetOn(cur, 0, true); prof[cur][256] = 0; profExtrasClear(cur); return crvOn(cur, 0); });
   check('Clear profile switches its custom curves off', cleared === false);
+  /* Profile scope: profile 1 has its own gyro mouse speed, profile 2 none; on profile 2 the boxes show the global one */
+  const sc = await pg.evaluate(async () => { const dv = new DataView(prof[0].buffer); prof[0][17] |= 2; dv.setInt16(44 + 6 * 2, 300, true); prof[1][17] &= ~2;
+    cur = 0; render(); $("#gyScope").value = "p"; gyScopeShow(); const a = $("#g_gm_sens").value;
+    cur = 1; render(); gyScopeShow(); const bb = $("#g_gm_sens").value; $("#gyScope").value = "g"; await gyRead(); gyScopeShow(); return [a, bb, $("#g_gm_sens").value]; });
+  check('profile scope: own value, then the global one for a profile without its own', +sc[0] === 3 && +sc[1] === +sc[2], JSON.stringify(sc));
   check('no page errors', !errs.length, errs.join(' | '));
   console.log(`${total} checks, ${bad} failed`);
   await br.close(); process.exit(bad ? 1 : 0);

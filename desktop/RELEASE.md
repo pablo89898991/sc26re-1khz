@@ -20,6 +20,8 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 - **Xbox pad warning** also sees Xbox actions on gyro tilt, stick and D-pad diagonals.
 - **Profile names with Polish (or other non-English) letters** are cut at a whole letter: a name filling all 13 bytes no longer ends in “�” (also for Steam Input imports), and the name box shows at once what fits.
 - **Saving and loading profiles one at a time:** Save to controller clicked again, Reload or a Steam Input import during a save waits for it to finish (two uploads went to the controller at once, mixed).
+- **Profile scope on the Gyro tab:** a profile without gyro settings of its own shows the global ones, not the previous profile's own (ticking “its own gyro settings” copies what is shown).
+- **Gyro tab and Controller settings:** Apply and Save say “applying…” / “saving…” while they run (a few seconds over the Puck or Bluetooth).
 - **How it works:** the remapper works over Bluetooth too.
 
 **From 1.7.0: gyro mouse densify and the remapper as in firmware v51.22**
