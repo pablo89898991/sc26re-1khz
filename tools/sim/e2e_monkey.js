@@ -21,7 +21,10 @@ const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296, ri = 
       const vis = e => { const s = e.getBoundingClientRect(); return s.width > 0 && s.height > 0 && !e.disabled && !e.closest('[hidden]') && !e.matches(SKIP) && !e.closest(SKIP); };
       const els = [...document.querySelectorAll('button,select,input,.item,[data-s],[data-sub],[data-v],.tab,summary')].filter(vis);
       if (!els.length) return 'none';
-      const e = els[Math.floor(r1 * els.length)], id = e.id || e.dataset.s || e.dataset.sub || e.dataset.v || e.className || e.tagName;
+      /* half the time inside an open dialog or the editor, so their controls get most of the work */
+      const inner = els.filter(x => x.closest('dialog[open],#ed'));
+      const pool = inner.length && r3 < 0.6 ? inner : els;
+      const e = pool[Math.floor(r1 * pool.length)], id = e.id || e.dataset.s || e.dataset.sub || e.dataset.v || e.className || e.tagName;
       try {
         if (e.tagName === 'SELECT') { const o = e.options; if (!o.length) return 'empty'; e.selectedIndex = Math.floor(r2 * o.length); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return 'sel ' + id + '=' + e.value; }
         if (e.tagName === 'INPUT') {
