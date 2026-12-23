@@ -1,4 +1,4 @@
-/* v51.24 dock_charge: the real app/src/charge_mode.c, start decisions on chargers, hubs, PCs and the Puck.
+/* v51.23 dock_charge: the real app/src/charge_mode.c, start decisions on chargers, hubs, PCs and the Puck.
  * gcc -Wall -Iinc -I../../app/src -include zephyr/kernel.h -o /tmp/t test_dock_charge.c && /tmp/t */
 #include <setjmp.h>
 #include <stdio.h>

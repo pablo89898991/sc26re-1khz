@@ -31,7 +31,7 @@
     <span id="status" class="note"></span>
   </div>
   <div id="log"></div>
-  <h2>Checks by hand (v51.23 / v51.24)</h2>
+  <h2>Checks by hand (v51.23)</h2>
   <div class="card"><h3>1. A key held while the link changes</h3>
     <p class="note">Remapper on, one button bound to a keyboard key (Ctrl or a letter). Press <b>Watch keys</b> and click this page once. Hold that button, then plug in the USB cable while connected over the Puck, let go, and wait. (Unplugging the Puck proves nothing: the PC releases its keys by itself.) Every key must end up released.</p>
     <div class="bar"><button id="mKeys">Watch keys</button><span id="mKeysSt" class="note"></span></div></div>
@@ -307,7 +307,7 @@ async function testNewLink(){
 { const KEY="sc26re_dock_was"; let was=null; try{ was=localStorage.getItem(KEY); }catch(e){}
   const save=async v=>{ await stage("dock_charge",v); await send("sc26re/dock_charge",0xEF,[]); };
   const WHY={1:"continue wireless",2:"no USB and no Puck yet",3:"started over USB",4:"Steam held",5:"left charge-only mode"};
-  $("#mDock").onclick=async()=>{ try{ const o=await cfgRead("dock_charge"); if(!o){ $("#mDockSt").textContent="this firmware has no dock_charge (v51.24)"; return; }
+  $("#mDock").onclick=async()=>{ try{ const o=await cfgRead("dock_charge"); if(!o){ $("#mDockSt").textContent="this firmware has no dock_charge (v51.23)"; return; }
       if(was===null){ was=String(o.v); try{ localStorage.setItem(KEY,was); }catch(e){} } await save(1); $("#mDockSt").textContent="saved: switch the controller off and put it on the charger"; }catch(e){ $("#mDockSt").textContent=e.message; } };
   $("#mDockChk").onclick=async()=>{ try{ const d=await read("sc26re/dock"), b=await read("sc26re/boot"); const ok=d[3]===5&&d[4]===2;
       if(was!==null){ await save(+was); was=null; try{ localStorage.removeItem(KEY); }catch(e){} }
