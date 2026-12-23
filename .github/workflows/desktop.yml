@@ -7,7 +7,7 @@ on:
   push:
     tags: ['overlay-v*']
     branches: [master]
-    paths: ['desktop/**', 'web/*.html', 'web/*.js', 'web/models/**', 'web/vendor/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'web/*.html', 'web/*.js', 'web/models/**', 'web/vendor/**', 'docs/releases/**', '.github/workflows/desktop.yml'] # docs/releases: a firmware release without page changes needs its Companion too
   workflow_dispatch:
 
 permissions:
