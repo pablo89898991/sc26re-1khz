@@ -143,5 +143,7 @@ int haptics_play_feedback_at(uint8_t level, int16_t place, uint8_t pad_channels)
  * (1/2 trigger L/R pulled, 4/8 trackpad L/R touched, 16 turning, 128 refused), channels played
  * (0xFF: none decided) */
 int haptics_host_log(uint8_t *buf, size_t cap);
+/* firmware test (test builds only): where a command would play, -1 = dropped */
+int haptics_hwtest_route(uint8_t state, uint8_t side, bool gyro_tick);
 /* Xbox 360 output: rumble motors from the game, 0..255 */
 void haptics_xinput_rumble(uint8_t big, uint8_t small);

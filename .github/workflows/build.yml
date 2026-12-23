@@ -81,6 +81,14 @@ jobs:
           cp "$(ls -t zephyr/build-app-ibex/zephyr/IBEX_CUSTOM_*.fw | head -1)" out/SC26RE_1k_capsense_dbg_TEST_ONLY.fw
           git checkout app/prj.conf
 
+      - name: Build hardware test variant (started by hand, never on master, so never in a release)
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        run: |
+          printf 'CONFIG_IBEX_HWTEST=y\n' >> app/prj.conf
+          make app-ibex
+          cp "$(ls -t zephyr/build-app-ibex/zephyr/IBEX_CUSTOM_*.fw | head -1)" out/SC26RE_1k_hwtest_TEST_ONLY.fw
+          git checkout app/prj.conf
+
       - uses: actions/upload-artifact@v4
         with:
           name: sc26re-1khz-firmware

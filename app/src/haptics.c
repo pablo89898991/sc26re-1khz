@@ -1820,6 +1820,59 @@ static bool is_gyro_bump(int8_t steam_db)
 }
 #endif
 
+/* where a haptic command from the PC plays: channels, -1 = dropped */
+static int haptic_command_route(uint8_t side, bool gyro_tick)
+{
+	uint8_t channels;
+
+	channels = haptics_command_channels(side);
+	/* the firmware plays its own rotational haptics (gm_rot_haptic): Steam's are dropped, but
+	 * not on a trackpad the finger is moving on (Steam's trackpad haptics have the same gains) */
+	if(gyro_tick && sc26re_cfg_get(SC26RE_CFG_GM_ROT_HAPTIC) > 0 &&
+	   (int32_t)(atomic_get(&gyro_haptic_until_ms) - (int32_t)k_uptime_get_32()) > 0)
+	{
+		channels &= pads_in_use();
+		if(channels == 0)
+		{
+			return -1;
+		}
+	}
+	/* v51.4 test 7: a command aimed at a trackpad while its trigger is pulled counts as a
+	 * trigger haptic too (Steam sends trigger feedback as commands, not only as pulses) */
+	return haptics_redirect_channels(channels, !gyro_tick, gyro_tick);
+}
+
+#ifdef CONFIG_IBEX_HWTEST
+/* firmware test: where a command would play with the given state, without playing it. state: 1 a
+ * finger moving on the right trackpad, 2 resting there, 4 the controller turning, 8 the right
+ * trigger pulled. Nothing else runs meanwhile, and the real state is put back. */
+int haptics_hwtest_route(uint8_t state, uint8_t side, bool gyro_tick)
+{
+	k_sched_lock();
+	int32_t now = (int32_t)k_uptime_get_32();
+	atomic_val_t t = atomic_get(&trackpad_touched[1]), m = atomic_get(&pad_moved_ms[1]);
+	atomic_val_t g = atomic_get(&gyro_haptic_until_ms), r = atomic_get(&trigger_haptic_until_ms[1]);
+	bool pend = trigger_redirect_pending, both = split_both_pending;
+	uint8_t hl_was = hl_out;
+	int c;
+
+	atomic_set(&trackpad_touched[1], (state & 3U) != 0U ? 1 : 0);
+	atomic_set(&pad_moved_ms[1], (state & 1U) != 0U ? now : now - 2000);
+	atomic_set(&gyro_haptic_until_ms, (state & 4U) != 0U ? now + 100 : now - 1);
+	atomic_set(&trigger_haptic_until_ms[1], (state & 8U) != 0U ? now + 100 : now - 1);
+	c = haptic_command_route(side, gyro_tick);
+	atomic_set(&trackpad_touched[1], t);
+	atomic_set(&pad_moved_ms[1], m);
+	atomic_set(&gyro_haptic_until_ms, g);
+	atomic_set(&trigger_haptic_until_ms[1], r);
+	trigger_redirect_pending = pend;
+	split_both_pending = both;
+	hl_out = hl_was;
+	k_sched_unlock();
+	return c;
+}
+#endif
+
 static int handle_haptic_command(const uint8_t *data, size_t len, bool log)
 {
 	struct haptics_effect command;
@@ -1833,21 +1886,13 @@ static int handle_haptic_command(const uint8_t *data, size_t len, bool log)
 	{
 		bool gyro_tick = data[1] == HAPTIC_TYPE_TICK && is_gyro_level((int8_t)data[2]);
 
-		channels = haptics_command_channels(data[0]);
-		/* the firmware plays its own rotational haptics (gm_rot_haptic): Steam's are dropped, but
-		 * not on a trackpad the finger is moving on (Steam's trackpad haptics have the same gains) */
-		if(gyro_tick && sc26re_cfg_get(SC26RE_CFG_GM_ROT_HAPTIC) > 0 &&
-		   (int32_t)(atomic_get(&gyro_haptic_until_ms) - (int32_t)k_uptime_get_32()) > 0)
+		int c = haptic_command_route(data[0], gyro_tick);
+
+		if(c < 0)
 		{
-			channels &= pads_in_use();
-			if(channels == 0)
-			{
-				return 0;
-			}
+			return 0;
 		}
-		/* v51.4 test 7: a command aimed at a trackpad while its trigger is pulled counts as a
-		 * trigger haptic too (Steam sends trigger feedback as commands, not only as pulses) */
-		channels = haptics_redirect_channels(channels, !gyro_tick, gyro_tick);
+		channels = (uint8_t)c;
 	}
 	if(log)
 	{

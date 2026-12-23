@@ -9,6 +9,10 @@
 
 #include "hwtest.h"
 #include "remap.h"
+#ifndef SC26RE_SIM
+#include "haptics.h"
+#include "lizard.h"
+#endif
 
 #ifndef CONFIG_IBEX_BUILD_TIMESTAMP
 #define CONFIG_IBEX_BUILD_TIMESTAMP 0 /* the simulator */
@@ -233,6 +237,10 @@ void hwtest_buffer_lost(void)
 	hb = NULL;
 }
 
+#ifndef SC26RE_SIM
+static int8_t route_result;
+#endif
+
 int hwtest_set(const uint8_t *v, size_t len)
 {
 	if(len < 1U)
@@ -296,6 +304,18 @@ int hwtest_set(const uint8_t *v, size_t len)
 		}
 		read_off = sys_get_le16(&v[1]);
 		return 0;
+#ifndef SC26RE_SIM
+	case 5: /* v51.23: where a haptic command would play: state, side, 1 = a rotational-level tick */
+		if(len < 4U)
+		{
+			return -EINVAL;
+		}
+		route_result = (int8_t)haptics_hwtest_route(v[1], v[2], v[3] != 0U);
+		return 0;
+	case 6: /* v51.23: as if a new link to the PC came up: the key and button state goes out again */
+		lizard_transport_reset();
+		return 0;
+#endif
 	default:
 		return -EINVAL;
 	}
@@ -635,10 +655,22 @@ bool hwtest_read(const char *path, uint8_t *buf, size_t capacity, size_t *len)
 	{
 		/* which build this is (the page cannot tell test builds apart otherwise) */
 		sys_put_le32((uint32_t)CONFIG_IBEX_BUILD_TIMESTAMP, &buf[0]);
+#ifdef SC26RE_SIM
 		buf[4] = 4; /* hardware test version */
+#else
+		buf[4] = 5; /* 5: haptic routing and new link checks (sc26re/hwt 5, 6; hwt_route) */
+#endif
 		*len = 5;
 		return true;
 	}
+#ifndef SC26RE_SIM
+	if(strcmp(path, "sc26re/hwt_route") == 0 && capacity >= 1)
+	{
+		buf[0] = (uint8_t)route_result;
+		*len = 1;
+		return true;
+	}
+#endif
 	if(strcmp(path, "sc26re/hwt_log") == 0 && capacity >= 2U + HWT_ENTRY_SIZE)
 	{
 		/* one entry per read, after its index: a read the page repeats (reply lost) shows up

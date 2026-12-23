@@ -16,12 +16,14 @@
   .note { color: #93a3ba; font-size: 13px; }
   .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
   #log { background: #0a0f17; border: 1px solid #263248; border-radius: 8px; padding: 10px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; max-height: 60vh; overflow: auto; }
+  h2 { font-size: 17px; margin: 22px 0 8px; } h3 { font-size: 15px; margin: 0 0 4px; }
+  .card { border: 1px solid #263248; border-radius: 8px; padding: 12px; margin: 10px 0; }
   .ok { color: #6fdc8c; } .err { color: #ff7b7b; } .warn { color: #f2c94c; }
 </style>
 </head>
 <body>
 <main>
-  <h1>SC2 firmware test <span class="note" id="ver">p.2026-12-18b</span></h1>
+  <h1>SC2 firmware test <span class="note" id="ver">p.2026-12-23a</span></h1>
   <p class="note">Needs a <b>test build (v51 test 59 or newer; report rates right from test 60)</b>. Checks the firmware itself, not only the remapper: every setting (range, clamping, “auto”), report rates, the gyro / accelerometer at every range and rate (timestamps, sample rate, noise at rest), the settings channel under load, the pad report the firmware builds from known inputs, and the diagnostics it reports. Settings are changed <b>live only</b> (never saved) and put back. <b>Leave the controller lying still</b>; Steam can stay open (the pad report part sends sticks and triggers to it for a few seconds).</p>
   <div class="bar">
     <button id="connect">Connect controller…</button>
@@ -29,6 +31,16 @@
     <span id="status" class="note"></span>
   </div>
   <div id="log"></div>
+  <h2>Checks by hand (v51.23 / v51.24)</h2>
+  <div class="card"><h3>1. A key held while the link changes</h3>
+    <p class="note">Remapper on, one button bound to a keyboard key (Ctrl or a letter). Press <b>Watch keys</b> and click this page once. Hold that button, then plug in the USB cable while connected over the Puck, let go, and wait. (Unplugging the Puck proves nothing: the PC releases its keys by itself.) Every key must end up released.</p>
+    <div class="bar"><button id="mKeys">Watch keys</button><span id="mKeysSt" class="note"></span></div></div>
+  <div class="card"><h3>2. Steam's trackpad haptics</h3>
+    <p class="note">Steam running, a layout with trackpad haptics. Press <b>Watch haptics</b>, then move a finger on a trackpad while turning the controller, and again with that side's trigger pulled. Haptics of a moving finger must play on the trackpads. With a finger resting still the grips are right.</p>
+    <div class="bar"><button id="mHap" disabled>Watch haptics</button><span id="mHapSt" class="note"></span></div></div>
+  <div class="card"><h3>3. Charge only on a stand</h3>
+    <p class="note"><b>Set charge only</b> saves the setting. Switch the controller off, put it on the hub or plug in the PC cable: amber light, no start. Press Steam, connect it here again and press <b>Check the last start</b>, which also puts the setting back.</p>
+    <div class="bar"><button id="mDock" disabled>Set charge only</button><button id="mDockChk" disabled>Check the last start</button><span id="mDockSt" class="note"></span></div></div>
 </main>
 <script>
 const $=s=>document.querySelector(s);
@@ -81,7 +93,7 @@ async function pick(list){
 async function connect(list){
   const f=await pick(list);
   if(!f){ $("#status").innerHTML=`<span class="err">${dev?"this firmware has no firmware test: flash v51 test 59 or newer":"no controller"}</span>`; return; }
-  LINK=linkOf(dev); $("#status").innerHTML=`<span class="ok">connected · ${LINKNAME[LINK]} · build ${u32(f,0).toString(16)} · test v${f[4]}</span>`; $("#run").disabled=false; }
+  LINK=linkOf(dev); $("#status").innerHTML=`<span class="ok">connected · ${LINKNAME[LINK]} · build ${u32(f,0).toString(16)} · test v${f[4]}</span>`; $("#run").disabled=false; ["#mHap","#mDock","#mDockChk"].forEach(x=>$(x).disabled=false); }
 $("#connect").onclick=async()=>{ try{ await connect(await navigator.hid.requestDevice({filters:[{vendorId:0x28de}]})); }catch(e){ $("#status").innerHTML=`<span class="err">${e.message}</span>`; } };
 navigator.hid&&navigator.hid.getDevices().then(l=>l.length&&connect(l));
 
@@ -233,6 +245,73 @@ async function testDiag(){
   for(const p of ["cal/trg_l","cal/trg_r"]){ try{ const c=await read(p); check(`${p} readable`, c.length>0, Array.from(c).slice(0,8).join(",")); }catch(e){ check(`${p} readable`,false,e.message); } }
 }
 
+/* v51.23: where a haptic command from Steam plays, asked of the firmware's own code for every state
+ * (nothing plays). Channels: 1 left pad, 2 right pad, 4 left grip, 8 right grip, -1 dropped */
+async function testHapticRoute(){
+  log("— Steam's haptics: trackpad or grip (v51.23)");
+  const keep={}; for(const n of ["gm_rot_haptic","gyro_haptic_at","trig_haptic"]) keep[n]=(await cfgRead(n)).v;
+  const MOVE=1,REST=2,TURN=4,TRIG=8;
+  const route=async(st,side,tick)=>{ await send("sc26re/hwt",0xEE,[5,st,side,tick]); const b=await read("sc26re/hwt_route"); return b[0]>127?b[0]-256:b[0]; };
+  try{
+    await stage("gyro_haptic_at",0); await stage("trig_haptic",0);
+    for(const rot of [0,1]){ await stage("gm_rot_haptic",rot);
+      const drop=rot?-1:8;
+      for(const [name,st,side,tick,want] of [
+        ["nothing going on",0,1,1,2],
+        ["turning, no finger",TURN,1,1,drop],
+        ["finger moving, turning",MOVE|TURN,1,1,2],
+        ["finger moving, turning, trigger pulled",MOVE|TURN|TRIG,1,1,2],
+        ["finger moving, trigger pulled, another command",MOVE|TRIG,1,0,2],
+        ["finger resting, turning",REST|TURN,1,1,drop],
+        ["finger resting, trigger pulled, another command",REST|TRIG,1,0,8],
+        ["both pads, finger moving on the right one, turning",MOVE|TURN,2,1,rot?2:6]]){
+        const g=await route(st,side,tick);
+        check(`haptic route, own rotational haptics ${rot?"on":"off"}: ${name}`, g===want, `plays on ${g}, expected ${want}`); } }
+  }finally{ for(const n in keep) await stage(n,keep[n]); }
+}
+/* v51.23: a new link makes the controller send its whole key and button state again, for 5 s */
+async function testNewLink(){
+  log("— a new link: the key and button state goes out again (v51.23, remapper on for 9 seconds, no key pressed)");
+  const on=await cfgRead("remap_on");
+  const sent=async()=>u16(await read("sc26re/rmp_diag"),0);
+  try{
+    await stage("remap_on",1); await sleep(6000);
+    const a=await sent(); await sleep(1000); const b=await sent();
+    await send("sc26re/hwt",0xEE,[6]); await sleep(1200); const c=await sent();
+    check("no keyboard reports while nothing changes", ((b-a)&65535)===0, `${(b-a)&65535} in 1 s`);
+    check("new link: the state is sent again", ((c-b)&65535)>=3, `${(c-b)&65535} reports in 1.2 s (expected 3 or more)`);
+  }finally{ await stage("remap_on",on.v); }
+}
+/* ---- checks by hand ---- */
+{ let watch=false, down=new Map(), seen=0, last=0;
+  const upd=()=>{ if(!watch) return; const h=[...down.keys()], st=$("#mKeysSt");
+    if(h.length) st.innerHTML=`<span class="warn">held: ${h.length} (${h.join(", ")})</span>`;
+    else st.innerHTML=seen?`<span class="ok">all ${seen} released${performance.now()-last>6000?", still so after 6 s":""}</span>`:"waiting for a key…"; };
+  $("#mKeys").onclick=e=>{ watch=!watch; down.clear(); seen=0; e.target.textContent=watch?"Stop":"Watch keys"; if(watch){ e.target.blur(); upd(); } else $("#mKeysSt").textContent=""; };
+  addEventListener("keydown",e=>{ if(!watch) return; e.preventDefault(); if(!down.has(e.code)){ down.set(e.code,1); seen++; } last=performance.now(); upd(); });
+  addEventListener("keyup",e=>{ if(!watch) return; e.preventDefault(); down.delete(e.code); last=performance.now(); upd(); });
+  /* the browser gets no key-up outside its window: what it thinks is held says nothing then */
+  addEventListener("blur",()=>{ if(watch){ down.clear(); seen=0; $("#mKeysSt").textContent="the page lost focus: click it and start again"; } });
+  setInterval(upd,1000); }
+{ let on=false;
+  $("#mHap").onclick=async()=>{ if(on){ on=false; return; } on=true; $("#mHap").textContent="Stop";
+    let lastSeq=null, pad=0, grip=0, other=0;
+    while(on){ try{ const b=await read("sc26re/haplog"); const es=[];
+        for(let i=0;i+8<=b.length;i+=8) es.push({seq:u16(b,i),id:b[i+2],side:b[i+3],flags:b[i+6],out:b[i+7]});
+        for(const e of es){ if(lastSeq!==null&&((e.seq-lastSeq)&65535)-1>=32767) continue; if(lastSeq===e.seq||!e.seq) continue; lastSeq=e.seq;
+          if((e.id!==0x81&&e.id!==0x82)||!(e.flags&12)) { other++; continue; } /* only with a finger on a pad */
+          if(e.out&3) pad++; else if(e.out&12) grip++; }
+        $("#mHapSt").innerHTML=`with a finger on a trackpad: <span class="ok">${pad} on the trackpads</span>, <span class="${grip?"warn":"ok"}">${grip} on the grips</span> · others ${other}${grip?" (right only for a finger resting still)":""}`;
+      }catch(e){ $("#mHapSt").textContent=e.message; } await sleep(150); }
+    $("#mHap").textContent="Watch haptics"; }; }
+{ const KEY="sc26re_dock_was"; let was=null; try{ was=localStorage.getItem(KEY); }catch(e){}
+  const save=async v=>{ await stage("dock_charge",v); await send("sc26re/dock_charge",0xEF,[]); };
+  const WHY={1:"continue wireless",2:"no USB and no Puck yet",3:"started over USB",4:"Steam held",5:"left charge-only mode"};
+  $("#mDock").onclick=async()=>{ try{ const o=await cfgRead("dock_charge"); if(!o){ $("#mDockSt").textContent="this firmware has no dock_charge (v51.24)"; return; }
+      if(was===null){ was=String(o.v); try{ localStorage.setItem(KEY,was); }catch(e){} } await save(1); $("#mDockSt").textContent="saved: switch the controller off and put it on the charger"; }catch(e){ $("#mDockSt").textContent=e.message; } };
+  $("#mDockChk").onclick=async()=>{ try{ const d=await read("sc26re/dock"), b=await read("sc26re/boot"); const ok=d[3]===5&&d[4]===2;
+      if(was!==null){ await save(+was); was=null; try{ localStorage.removeItem(KEY); }catch(e){} }
+      $("#mDockSt").innerHTML=`<span class="${ok?"ok":"err"}">${ok?"ok: it only charged until Steam was pressed":"it did not wait for Steam"}</span> · last start: ${WHY[d[3]]||d[3]}, result ${d[4]}, reset reason 0x${u32(b,0).toString(16)} · setting put back`; }catch(e){ $("#mDockSt").textContent=e.message; } }; }
 $("#run").onclick=async()=>{
   $("#run").disabled=true; $("#log").textContent=""; nbad=0; R.checks=[]; delete R.error;
   try{
@@ -249,6 +328,7 @@ $("#run").onclick=async()=>{
     await testImu();
     await testLoad();
     await testPadReport();
+    if(f[4]>=5){ await testHapticRoute(); await testNewLink(); } else R.checks.push({name:"haptic routes and a new link: test builds from v51.23 on (skipped)",ok:true,info:""});
     await imuMode(0);
   }catch(e){ log("error: "+e.message,"err"); R.error=e.message; }
   R.bad=nbad; window.fwtResults=R;
