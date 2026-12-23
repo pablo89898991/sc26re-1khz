@@ -1083,6 +1083,15 @@ fileInput.onchange=e=>loadFile(e.target.files[0]);
 ["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("drag");}));
 drop.addEventListener("drop",e=>loadFile(e.dataTransfer.files[0]));
 go.onclick=()=>{if(!go.disabled)doPatch();};
+/* priority 8 is only known good with the USB timer alone (the "USB 1000 Hz only" preset): free-run hung
+ * the controller at 8 and the gyro presets were tested at 14. Changing the polling or the IMU by hand
+ * from there puts the priority back on Auto; choosing 8 afterwards still works. Before the listeners
+ * below, so the summary is drawn with the new value */
+function prioGuard(poll,imu,prio){ return prio==="8"&&(poll==="freerun"||(poll==="usbtimer"&&imu!=="stock"))?"auto":prio; }
+[F.poll,F.imu].forEach(el=>el.addEventListener("change",()=>{
+  const v=prioGuard(F.poll.value,F.imu.value,F.prio.value);
+  if(v!==F.prio.value){ F.prio.value=v; log("Report thread priority set back to Auto (14): 8 is only tested with the USB timer and the stock IMU.","w"); }
+}));
 Object.values(F).forEach(el=>el.addEventListener(el.tagName==="SELECT"||el.type==="checkbox"?"change":"input",()=>{updHints();refresh();}));
 F.name.addEventListener("input",()=>{F.name.value=F.name.value.replace(/[^\x20-\x7e]/g,"").slice(0,16);updHints();});
 document.querySelectorAll(".info").forEach(b=>b.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();
