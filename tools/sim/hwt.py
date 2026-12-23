@@ -691,12 +691,14 @@ def _():
 @case("pad_scroll_wheel_cw", "LP circle scroll clockwise: q", tol_ms=40)
 def _():
     p = Profile(); p.analog(2, SCROLL, speed=30); p.bind("LP_CW", key("q")); p.bind("LP_CCW", key("e"))
+    p.pad_move(0, 1)  # v51.23: a finger haptic and a key edge in the same ms came in either order
     def o(l, P): need(taps(l, "q") >= 8 and taps(l, "e") == 0, "a turn clockwise: q %d, e %d" % (taps(l, "q"), taps(l, "e")), P)
     return p, [N(50)] + ring_points(0, 25000, 90, -270, 16, 25) + [N(500)], o
 
 @case("pad_scroll_wheel_ccw", "RP circle scroll counter-clockwise: e", tol_ms=40)
 def _():
     p = Profile(); p.analog(3, SCROLL, speed=30); p.bind("RP_CW", key("q")); p.bind("RP_CCW", key("e"))
+    p.pad_move(1, 1)  # v51.23: a finger haptic and a key edge in the same ms came in either order
     def o(l, P): need(taps(l, "e") >= 8 and taps(l, "q") == 0, "a turn counter-clockwise: e %d, q %d" % (taps(l, "e"), taps(l, "q")), P)
     return p, [N(50)] + ring_points(1, 25000, 90, 450, 16, 25) + [N(500)], o
 
