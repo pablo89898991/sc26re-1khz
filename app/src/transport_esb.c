@@ -164,6 +164,7 @@ static uint8_t rejected_host_frame_logs_remaining = 8;
 static uint8_t unknown_host_opcode_logs_remaining = 8;
 
 static void queue_latest_input(void);
+static int queue_input_report(uint8_t report_id, const uint8_t *data, size_t len);
 static void feature_response_fallback_work_handler(struct k_work *work);
 static void bond_change_work_handler(struct k_work *work);
 static void channel_scan_work_handler(struct k_work *work);
