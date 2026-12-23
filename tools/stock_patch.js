@@ -6,7 +6,8 @@
 const fs = require("fs"), path = require("path"), vm = require("vm");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "web", "patcher.html"), "utf8");
-const m = html.match(/<script>([\s\S]*?)<\/script>/);
+// the engine block, not simply the first one (the page starts with a service-worker snippet since 9ca1fc8)
+const m = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(x => x[1].includes("function locate(") && x[1].includes("function puckPatch("));
 if (!m) { console.error("patch engine script block not found"); process.exit(2); }
 const ctx = { module: { exports: {} }, console };
 vm.createContext(ctx);
@@ -16,7 +17,7 @@ const E = ctx.__e;
 // keep in sync with PRESETS in web/patcher.html
 const BASE = {fastpath:false,imu:"stock",sflpHz:480,accBatch:null,i2cKhz:400,wtm:null,poll:"stock",usbHz:1000,freerunTicks:33,attr:false,prio:"auto",capA:8,capB:null,defl:"stock",calib:null,name:"Steam Controller"};
 const PRESETS = {
-  stock:{...BASE}, usb1k:{...BASE,poll:"usbtimer"},
+  stock:{...BASE}, usb1k:{...BASE,poll:"usbtimer",prio:8},
   maxrep:{...BASE,poll:"usbtimer",imu:"g960",sflpHz:480,prio:14},
   balanced:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:2,fastpath:true},
   fresh:{...BASE,poll:"usbtimer",imu:"g1000",sflpHz:120,accBatch:7,prio:14,wtm:1,fastpath:true},
