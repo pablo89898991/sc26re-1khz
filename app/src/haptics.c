@@ -629,6 +629,8 @@ static atomic_t trigger_haptic_until_ms[2];
 /* Finger resting on a pad (e.g. touch-to-enable gyro) = no movement for this long. */
 #define PAD_STILL_MS 100
 #define PAD_STILL_MOVE 600
+/* a finger that moved within this long is using its trackpad (a slow drag moves 600 in ~200 ms) */
+#define PAD_IN_USE_MS 300
 static atomic_t gyro_haptic_until_ms;
 static atomic_t pad_moved_ms[2];
 static int16_t pad_last_x[2];
@@ -732,8 +734,32 @@ int haptics_host_log(uint8_t *buf, size_t cap)
 	return (int)n;
 }
 
+/* the trackpads (LEFT_0 / RIGHT_0) a finger is moving on now: Steam's trackpad haptics (mouse,
+ * joystick, scroll ticks) go there with the same gains as its rotational haptics, and while a trigger
+ * is pulled; they stay on the trackpad (v51.23: they went to the grips while the controller turned,
+ * i.e. almost always in the hand, or while the trigger of that side was pulled) */
+static uint8_t pads_in_use(void)
+{
+	uint8_t m = 0;
+#if CONFIG_IBEX_HAPTICS_GYRO_ON_GRIPS
+	static const uint8_t pad[2] = { HAPTICS_CHANNEL_LEFT_0, HAPTICS_CHANNEL_RIGHT_0 };
+	int32_t now = (int32_t)k_uptime_get_32();
+
+	for(int i = 0; i < 2; ++i)
+	{
+		if(atomic_get(&trackpad_touched[i]) && now - (int32_t)atomic_get(&pad_moved_ms[i]) < PAD_IN_USE_MS)
+		{
+			m |= pad[i];
+		}
+	}
+#endif
+	return m;
+}
+
 static uint8_t haptics_redirect_channels(uint8_t channels, bool trigger_pulse, bool gyro_tick)
 {
+	const uint8_t keep = pads_in_use();
+
 	trigger_redirect_pending = false;
 	split_both_pending = false;
 #if CONFIG_IBEX_HAPTICS_TRIGGERS_ON_GRIPS
@@ -749,7 +775,8 @@ static uint8_t haptics_redirect_channels(uint8_t channels, bool trigger_pulse, b
 
 		for(int i = 0; i < 2; ++i)
 		{
-			if((channels & pad[i]) != 0 && (int32_t)(atomic_get(&trigger_haptic_until_ms[i]) - now) > 0)
+			if((channels & pad[i]) != 0 && (keep & pad[i]) == 0 &&
+			   (int32_t)(atomic_get(&trigger_haptic_until_ms[i]) - now) > 0)
 			{
 				out = (uint8_t)((out & ~pad[i]) | haptics_place_channels(place, pad[i]));
 				trigger_redirect_pending = place != 1;
@@ -764,8 +791,10 @@ static uint8_t haptics_redirect_channels(uint8_t channels, bool trigger_pulse, b
 	 * while the controller turns, whatever is touched */
 	if(gyro_tick && (int32_t)(atomic_get(&gyro_haptic_until_ms) - (int32_t)k_uptime_get_32()) > 0)
 	{
-		channels = haptics_place_channels(sc26re_cfg_get(SC26RE_CFG_GYRO_HAPTIC_AT), channels);
-		split_both_pending |= sc26re_cfg_get(SC26RE_CFG_GYRO_HAPTIC_AT) == 2;
+		uint8_t mv = channels & ~keep;
+
+		channels = (uint8_t)((channels & keep) | haptics_place_channels(sc26re_cfg_get(SC26RE_CFG_GYRO_HAPTIC_AT), mv));
+		split_both_pending |= sc26re_cfg_get(SC26RE_CFG_GYRO_HAPTIC_AT) == 2 && mv != 0;
 	}
 #endif
 	hl_out = channels;
