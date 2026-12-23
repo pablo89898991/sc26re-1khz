@@ -1210,6 +1210,7 @@ _sweep("set_stick_scroll_speed", "RS scroll speed %s notches/s", (1, 10, 50), _s
 
 def _wheel_step(v):
     p = Profile(); p.analog(2, SCROLL, speed=v); p.bind("LP_CW", key("q"))
+    p.pad_move(0, 1)  # v51.23: as in pad_scroll_wheel_cw
     turn = min(330, 10 * v)
     def o(l, P):
         exp = turn / v; n = taps(l, "q")
