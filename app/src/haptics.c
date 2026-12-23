@@ -1833,15 +1833,21 @@ static int handle_haptic_command(const uint8_t *data, size_t len, bool log)
 	{
 		bool gyro_tick = data[1] == HAPTIC_TYPE_TICK && is_gyro_level((int8_t)data[2]);
 
-		/* the firmware plays its own rotational haptics (gm_rot_haptic): Steam's are dropped */
+		channels = haptics_command_channels(data[0]);
+		/* the firmware plays its own rotational haptics (gm_rot_haptic): Steam's are dropped, but
+		 * not on a trackpad the finger is moving on (Steam's trackpad haptics have the same gains) */
 		if(gyro_tick && sc26re_cfg_get(SC26RE_CFG_GM_ROT_HAPTIC) > 0 &&
 		   (int32_t)(atomic_get(&gyro_haptic_until_ms) - (int32_t)k_uptime_get_32()) > 0)
 		{
-			return 0;
+			channels &= pads_in_use();
+			if(channels == 0)
+			{
+				return 0;
+			}
 		}
 		/* v51.4 test 7: a command aimed at a trackpad while its trigger is pulled counts as a
 		 * trigger haptic too (Steam sends trigger feedback as commands, not only as pulses) */
-		channels = haptics_redirect_channels(haptics_command_channels(data[0]), !gyro_tick, gyro_tick);
+		channels = haptics_redirect_channels(channels, !gyro_tick, gyro_tick);
 	}
 	if(log)
 	{
