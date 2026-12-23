@@ -40,6 +40,10 @@ __weak bool transport_ble_connected(void)
 	return false;
 }
 
+__weak void transport_esb_release_inputs(void)
+{
+}
+
 __weak void transport_esb_deactivate(void)
 {
 }
@@ -469,6 +473,9 @@ void transport_enter_usb_mode(void)
 		usb_radio_mode = TRANSPORT_USB_RADIO_OFF;
 	}
 
+	/* the Puck keeps the last keyboard and mouse report it got: a key held now would stay down at
+	 * the PC, its release goes over the cable (v51.23). Bluetooth: the PC lets go by itself. */
+	transport_esb_release_inputs();
 	transport_ble_deactivate();
 	transport_esb_deactivate();
 	k_mutex_unlock(&radio_lifecycle_mutex);

@@ -217,6 +217,7 @@ void sim_link(int up)
 {
 	if(up == link_up) return;
 	link_up = up;
+	if(up) remap_transport_reset(); /* as transport_esb.c / transport_ble.c through lizard_transport_reset() */
 	if(!up)
 	{
 		qn = 0; /* teardown drops what was waiting */

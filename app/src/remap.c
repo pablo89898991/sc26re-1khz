@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
@@ -224,6 +225,7 @@ static int64_t out_change_ms = -100000; /* last keyboard / mouse button change s
 static uint8_t mouse_pend;   /* mouse buttons pressed while the link refused reports */
 static uint8_t mouse_sent_buttons; /* buttons in the last mouse report that went out */
 static uint8_t mouse_owed;         /* button releases held back for the radio */
+static atomic_t link_new; /* a link to a PC came up: see remap_transport_reset() */
 static uint8_t kbd_pend[8];  /* keys pressed while the link refused reports (report layout) */
 static uint32_t xbox_buttons;
 static uint8_t xbox_trig[2];   /* Xbox LT / RT from XTRIG actions, 0..255 */
@@ -1877,6 +1879,14 @@ static void refresh_outputs(void)
 	mouse_refresh = true;
 }
 
+/* v51.23: a new link (Puck session, Bluetooth, USB). The PC may still hold a key from before: a
+ * release the old link took and lost was repeated for 5 s only, so after a longer outage Win, Ctrl,
+ * Alt ... stayed down until the Puck was unplugged. From any thread; the next pass sends the state. */
+void remap_transport_reset(void)
+{
+	atomic_set(&link_new, 1);
+}
+
 /* with the remapper off or an empty profile: make sure the last "released"
  * reports reach the PC even when the radio refused them the first time */
 static void flush_outputs(void)
@@ -2892,6 +2902,15 @@ void remap_process(struct controller_report *r, float dt)
 		}
 	}
 	profile_changed();
+	if(atomic_cas(&link_new, 1, 0) && remap_enabled())
+	{
+		/* the whole state now, and again for 5 s (refresh_outputs); with the remapper off the
+		 * keyboard is lizard mode's, which does the same (lizard_update) */
+		kbd_flush = true; /* for an empty profile, which sends no state of its own */
+		kbd_valid = false;
+		mouse_refresh = true;
+		out_change_ms = k_uptime_get();
+	}
 	if(shutdown_state != 0U)
 	{
 		/* powering off: let go of everything once, then nothing new */

@@ -413,6 +413,8 @@ extern const uint8_t remap_shift_src[REMAP_SHIFT_SRC_COUNT];
 void remap_init(void);
 /* power-off is coming: let go of everything (main loop) */
 void remap_power_off(void);
+/* a new link to a PC (any thread): the keyboard / mouse button state goes out again */
+void remap_transport_reset(void);
 /* the on-controller remapper is on (inline: the gyro mouse asks for every setting it reads) */
 static inline bool remap_enabled(void)
 {

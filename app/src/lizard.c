@@ -13,6 +13,7 @@
 #include "controller.h"
 #include "ibex_settings_registry.h"
 #include "lizard.h"
+#include "remap.h"
 
 LOG_MODULE_REGISTER(lizard);
 
@@ -470,6 +471,13 @@ void lizard_update(const struct controller_report *report)
 		mouse_idle = false;
 		reset_trackpad(&trackpads[0]);
 		reset_trackpad(&trackpads[1]);
+		if(!lizard_mode || !mappings_loaded)
+		{
+			/* nothing is sent from here on: let go of what the PC may still hold from the
+			 * link before (v51.23) */
+			mouse_release_pending = true;
+			keyboard_release_pending = true;
+		}
 	}
 	if(send_pending_release_reports_locked())
 	{
@@ -539,5 +547,6 @@ void lizard_update(const struct controller_report *report)
 void lizard_transport_reset(void)
 {
 	atomic_set(&transport_reset_pending, 1);
+	remap_transport_reset();
 	hardware_signal_input_changed();
 }

@@ -1458,6 +1458,33 @@ void transport_esb_deactivate(void)
 	atomic_clear(&bond_change_pending);
 }
 
+void transport_esb_release_inputs(void)
+{
+	static const uint8_t up[ESB_REPORT_41_BODY_SIZE];
+	bool keys = false, buttons = false;
+
+	/* the main loop already sends over USB: this thread drains the queue. Reports still waiting go
+	 * first, in order. Ends at once without a session, and after 40 ms if the Puck stopped answering. */
+	for(int ms = 0; ms < 40 && atomic_get(&session_connected) != 0; ++ms)
+	{
+		if(!keys)
+		{
+			keys = queue_input_report(ESB_REPORT_41_ID, up, ESB_REPORT_41_BODY_SIZE) == 0;
+		}
+		if(keys && !buttons)
+		{
+			buttons = queue_input_report(ESB_REPORT_40_ID, up, ESB_REPORT_40_BODY_SIZE) == 0;
+		}
+		if(keys && buttons && transport_esb_input_queued() == 0 && valve_esb_backend_fixed_pending() == 0U)
+		{
+			k_msleep(3); /* the Puck's USB polls of the last two */
+			return;
+		}
+		queue_latest_input();
+		k_msleep(1);
+	}
+}
+
 static void build_input_payload(struct valve_esb_payload *payload, uint8_t report_id,
                                 uint8_t report_size, uint8_t sequence,
                                 const struct controller_report *report)
