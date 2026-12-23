@@ -342,6 +342,11 @@ size_t charge_mode_boot_trace(uint8_t *out, size_t cap)
  * restart straight into charge-only mode. Any input (Steam included) keeps it running. */
 #define BOOT_DOCK_WINDOW_MS 25000
 static bool boot_dock_armed;
+/* a USB supply counts as a charger after this long without a Puck frame. The Puck switches its power
+ * on just before its first frame: restarting at once (v51.23) left that frame unanswered, the Puck
+ * cut the power, the controller switched off and the Puck woke it again, every ~23 s */
+#define BOOT_DOCK_USB_MS 3000
+static int64_t boot_dock_usb_since;
 static bool boot_dock_usb; /* dock_charge: a USB supply that shows up in that window counts too */
 
 /* dock_charge: did a charger start this "off" controller? Not after a restart (flashing, a radio
@@ -360,8 +365,20 @@ void charge_mode_boot_poll(bool activity)
 	{
 		return;
 	}
-	if(boot_dock_usb && !activity && k_uptime_get() <= BOOT_DOCK_WINDOW_MS && transport_usb_attached())
+	if(!transport_usb_attached() || puck_interface_frame_within(1000))
 	{
+		boot_dock_usb_since = 0;
+	}
+	else if(boot_dock_usb && !activity && k_uptime_get() <= BOOT_DOCK_WINDOW_MS)
+	{
+		if(boot_dock_usb_since == 0)
+		{
+			boot_dock_usb_since = k_uptime_get();
+		}
+		if(k_uptime_get() - boot_dock_usb_since < BOOT_DOCK_USB_MS)
+		{
+			return;
+		}
 		LOG_WRN("woken by a USB charger, untouched: restarting into charge-only mode");
 		power_mark_charge_only();
 		sys_reboot(SYS_REBOOT_COLD);

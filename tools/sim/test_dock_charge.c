@@ -16,7 +16,7 @@ static int32_t k_msleep(int32_t ms) { now += ms; return 0; }
 static jmp_buf out;
 enum { REBOOT = 100, OFF, STAYS };
 /* the world: times in ms, -1 never */
-static int64_t vbus_at, conf_at, steam_from, steam_to, gone_at;
+static int64_t frame_at, vbus_at, conf_at, steam_from, steam_to, gone_at;
 static bool puck, raw, m_charge, m_cont; static uint32_t why; static int16_t opt;
 int64_t k_uptime_get(void) { if(now > 60000) longjmp(out, STAYS); return now; }
 uint32_t k_uptime_get_32(void) { return (uint32_t)now; }
@@ -24,8 +24,8 @@ static bool in(int64_t from) { return from >= 0 && now >= from; }
 bool transport_usb_attached(void) { return in(vbus_at) && !in(gone_at); }
 bool transport_usb_configured(void) { return in(conf_at) && !in(gone_at); }
 uint32_t hardware_read_buttons(void) { return in(steam_from) && now < steam_to ? BIT(CONTROLLER_BUTTON_STEAM) : 0U; }
-bool puck_interface_active(void) { return puck; }
-bool puck_interface_frame_within(uint32_t ms) { (void)ms; return puck; }
+bool puck_interface_active(void) { return puck || in(frame_at); }
+bool puck_interface_frame_within(uint32_t ms) { (void)ms; return puck || in(frame_at); }
 int analog_puck_pilot_present(bool *p) { *p = false; return 0; }
 int battery_get_status(struct controller_battery_report *r) { memset(r, 0, sizeof(*r)); return 0; }
 bool power_take_charge_only(void) { bool v = m_charge; m_charge = false; return v; }
@@ -41,7 +41,7 @@ struct rgbw_color rgbw_led_get(void) { return (struct rgbw_color){ 0 }; }
 bool sc26re_cfg_initialised = true; int16_t sc26re_cfg_values[SC26RE_CFG_COUNT];
 int16_t sc26re_cfg_get_slow(enum sc26re_cfg_id id) { return sc26re_cfg_values[id]; }
 
-static void world(int o) { now = 2000; vbus_at = 0; conf_at = 2300; steam_from = steam_to = gone_at = -1; puck = raw = m_charge = m_cont = false; why = 0; opt = (int16_t)o;
+static void world(int o) { now = 2000; vbus_at = 0; conf_at = 2300; frame_at = steam_from = steam_to = gone_at = -1; boot_dock_usb_since = 0; puck = raw = m_charge = m_cont = false; why = 0; opt = (int16_t)o;
 	charge_contact_latched = false; boot_dock_armed = boot_dock_usb = dock_hold = false; }
 static int go(void)
 {
@@ -53,7 +53,7 @@ static int poll_10s(void)
 {
 	int j = setjmp(out);
 	if(j) return j;
-	for(int i = 0; i < 1000; ++i) { now += 10; charge_mode_boot_poll(false); }
+	for(int i = 0; i < 1800; ++i) { now += 10; charge_mode_boot_poll(false); }
 	return 0;
 }
 static int bad, n;
@@ -80,6 +80,23 @@ int main(void)
 	ck("1: ... and only charges", go(), STAYS);
 	world(0); vbus_at = 4000; conf_at = 4000; go(); ck("0: late supply: stays on, as before", poll_10s(), 0);
 	world(1); raw = true; vbus_at = 4000; conf_at = 4000; go(); ck("1: on with Steam, cable plugged in later: stays on", poll_10s(), 0);
+	/* the Puck (v51.24): power first, its first frame a little later. A restart in between leaves the
+	 * frame unanswered and the Puck cuts the power: never before a frame, and at the same time as with 0 */
+	for(int late = 20; late <= 2500; late += 620)
+	{
+		int64_t at[2];
+
+		for(int o = 0; o < 2; ++o)
+		{
+			world(o); vbus_at = 11000; conf_at = -1; frame_at = 11000 + late; go();
+			at[o] = poll_10s() == REBOOT ? now : -1;
+		}
+		ck("Puck: restarts only after its first frame", at[1] >= 11000 + late, 1);
+		ck("Puck: as with 0", at[1] == at[0], 1);
+	}
+	world(1); vbus_at = 11000; conf_at = 11200; go(); ck("1: late hub without frames: restarts", poll_10s(), REBOOT);
+	ck("1: ... 3 s after its power", now >= 14000 && now < 14100, 1);
+	world(1); vbus_at = 11000; gone_at = 11500; conf_at = -1; go(); ck("1: a short power pulse alone: no restart", poll_10s(), 0);
 	printf("\n%d passed, %d failed\n", n - bad, bad);
 	return bad != 0;
 }
