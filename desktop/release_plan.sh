@@ -13,7 +13,8 @@ case "$ref" in
   refs/heads/master) ;;
   *) out "" none ;;
 esac
-git cat-file -e "$before^{commit}" 2>/dev/null || out "" none
+# started by hand: there is no "before" (an empty one would mean the index to git)
+[ -n "$before" ] && git rev-parse -q --verify "$before^{commit}" >/dev/null 2>&1 || out "" none
 fw=$(git diff --name-only --no-renames --diff-filter=A "$before" "$sha" -- 'docs/releases/v*.md' | sort -V | tail -1)
 [ -n "$fw" ] && out "$(basename "$fw" .md)" firmware
 new=$(ver "$sha")
