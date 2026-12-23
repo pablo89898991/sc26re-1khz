@@ -4,7 +4,7 @@
 
 This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-source reimplementation of the controller's firmware. It is unofficial and is not affiliated with, endorsed by, or supported by Valve Corporation. This repository does not contain Valve firmware images.
 
-**[Download the latest firmware](https://github.com/pablo89898991/sc26re-1khz/releases/latest)** · **[Tools in the browser](https://pablo89898991.github.io/sc26re-1khz/)** · **[SC26RE-1kHz Companion app](https://github.com/pablo89898991/sc26re-1khz/releases?q=overlay)**
+**[Download the latest firmware and Companion app](https://github.com/pablo89898991/sc26re-1khz/releases/latest)** · **[Tools in the browser](https://pablo89898991.github.io/sc26re-1khz/)**
 
 ## What this fork adds
 
@@ -81,7 +81,7 @@ All the tools run in Chrome or Edge (WebHID) and open offline once you have visi
   <img src="docs/img/overlay.png" alt="The 3D overlay: the right trackpad touched, A pressed" width="560">
 - **[Firmware Patcher](https://pablo89898991.github.io/sc26re-1khz/patcher.html)**: patches Valve's controller and Puck firmware in the browser (USB 1 kHz, 1 kHz gyro, faster Puck polling, an Xbox 360 pad on the Puck).
 
-**[SC26RE-1kHz Companion](https://github.com/pablo89898991/sc26re-1khz/releases?q=overlay)** is the desktop app for **Windows and Linux**: the 3D overlay next to your game, every tool above in its tray icon (no browser or internet needed), the controller's battery, Steam layout downloads, the **gyro mouse densify** (smoother cursor at up to 4000 steps a second, over USB, the Puck and Bluetooth), and a notice when new firmware is out.
+**[SC26RE-1kHz Companion](https://github.com/pablo89898991/sc26re-1khz/releases/latest)** is the desktop app for **Windows and Linux** (in the files of every firmware release; a new Companion without new firmware gets [a release of its own](https://github.com/pablo89898991/sc26re-1khz/releases?q=overlay)): the 3D overlay next to your game, every tool above in its tray icon (no browser or internet needed), the controller's battery, Steam layout downloads, the **gyro mouse densify** (smoother cursor at up to 4000 steps a second, over USB, the Puck and Bluetooth), and a notice when new firmware is out.
 
 ## Building
 

@@ -172,6 +172,10 @@ const UPD_TEST = process.argv.includes("--updates-test");
 const appVer = () => UPD_TEST ? "1.0.0" : app.getVersion();
 /* "v51.2" / "overlay-v1.10.0" -> [51, 2] / [1, 10, 0]; null if it is not a version */
 const verOf = t => { const m = /^(?:overlay-)?v(\d+(?:\.\d+)*)$/.exec(t || ""); return m ? m[1].split(".").map(Number) : null; };
+/* the app's version in a release, as "overlay-v1.7.2": from its own release's tag, or from the name of the
+ * app's Linux files in a firmware release (since v51.23 every firmware release has the app in it) */
+const appTagOf = x => { if (/^overlay-v/.test(x.tag_name)) return x.tag_name;
+  for (const f of x.assets || []) { const m = /^SC26RE-1kHz-Companion-(\d+(?:\.\d+)+)\.(?:deb|AppImage)$/.exec(f.name); if (m) return "overlay-v" + m[1]; } return null; };
 const verCmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] || 0) - (b[i] || 0); if (d) return d; } return 0; };
 function tell(key, title, body, url) {
   /* test mode: once per run, not remembered */
@@ -219,9 +223,9 @@ async function checkUpdates(manual) {
     const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "SC26RE-1kHz-Companion" } });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const list = (await r.json()).filter(x => !x.draft && !x.prerelease);
-    const best = re => list.filter(x => re.test(x.tag_name) && verOf(x.tag_name))
-      .sort((a, b) => verCmp(verOf(b.tag_name), verOf(a.tag_name))).map(x => ({ tag: x.tag_name, url: x.html_url }))[0] || null;
-    upd.app = best(/^overlay-v/); upd.fw = best(/^v\d/); upd.checked = Date.now(); upd.error = "";
+    const best = tagOf => list.map(x => ({ tag: tagOf(x), url: x.html_url })).filter(x => verOf(x.tag))
+      .sort((a, b) => verCmp(verOf(b.tag), verOf(a.tag)))[0] || null;
+    upd.app = best(appTagOf); upd.fw = best(x => /^v\d/.test(x.tag_name) ? x.tag_name : null); upd.checked = Date.now(); upd.error = "";
   } catch (e) { upd.error = e.message; console.warn("update check:", e.message); }
   announce(); buildTray();
   if (manual) {
