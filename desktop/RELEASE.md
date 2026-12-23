@@ -1,8 +1,14 @@
-## SC26RE-1kHz Companion 1.7.1 for Windows and Linux
+## SC26RE-1kHz Companion 1.7.2 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing, and to **Wolv** for all the testing behind a Brook Wingman on the Switch.
 
-**New in 1.7.1: remapper fixes (no new firmware needed)**
+**New in 1.7.2: the pages as in firmware v51.23**
+- **Finger haptics** in every remapper trackpad mode except "to Steam": off, weak, medium (default) or strong for each trackpad and profile. Steam layouts bring their trackpad haptic intensity along (needs firmware v51.23).
+- **On a charger while off** (Controller settings, Power and LED): 1 = a charger only charges an "off" controller until Steam is pressed, for charging stands on a USB hub (needs firmware v51.23).
+- **Firmware Patcher** (Valve's own firmware): "USB 1000 Hz only" keeps Valve's report thread priority 8, by zofrea1.
+- **How it works** tab: sections on both. The firmware test page checks them too.
+
+**From 1.7.1: remapper fixes (no new firmware needed)**
 - **Gyro & gyro mouse → Save now always stores.** It skipped every value that was the same as what the page had read from the controller. A value that was only applied (Apply, or set in an earlier connection) was then never stored, and it was gone after the next power-off. Gyro mouse settings set on the cable came back to the old ones after switching to the Puck.
 - **360° calibration:** it no longer says only "saved" when other gyro changes are still only applied (it tells you to press Save). In the Profile scope it no longer copies the profile's values into the global settings.
 - **Full calibration and Reset gyro calibration:** the Gyro tab shows the new dead bands afterwards, so a Save does not put the old ones back.
