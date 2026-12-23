@@ -192,6 +192,16 @@ def stick_dpad_and_click():
     s.run(40, L3=1); assert 0xE0 in held(s); s.run(40, L3=0)
 
 @test
+def trackpad_haptic_intensity_is_the_finger_haptics():
+    """v51.23: Steam's haptic_intensity on a trackpad group = the pad's finger haptics, both ways"""
+    for hi, want in (("0", 1), ("1", 2), ("2", 0), ("3", 4)):
+        tp = group(1, "absolute_mouse", settings={"haptic_intensity": hi})
+        r, p = one([tp], [(1, "right_trackpad active")])
+        assert p.b[3750] == want, (hi, p.b[3750])
+        t = vdf(export=[list(p.b)])["text"]
+        assert '"haptic_intensity"\t\t"%s"' % hi in t, (hi, t[:2000])
+
+@test
 def joystick_mouse_on_stick_and_trackpad_mouse():
     st = group(0, "joystick_mouse", settings={"sensitivity": "200", "sensitivity_vert_scale": "50"})
     tp = group(1, "absolute_mouse", inp("click", act(binding="mouse_button LEFT, , ")), {"sensitivity": "150", "trackball": "0"})

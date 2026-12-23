@@ -1428,6 +1428,7 @@ def _():
     p = Profile()
     p.analog(2, SWIPE, dz_in=3000, haptic=1); p.bind("LP_RIGHT", key("d"))
     p.analog(3, SINGLE, haptic=2 | 3 << 2); p.bind("RP_CENTER", key("c"))
+    p.pad_move(0, 1); p.pad_move(1, 1)  # v51.23: finger haptics off, only the mode haptics count here
     def o(l, P):
         need(_hap(l, 250) - _hap(l, 40) == 1, "one swipe", P)
         need(_hap(l, 800) - _hap(l, 250) == 2, "two presses of the single button", P)
@@ -1435,6 +1436,20 @@ def _():
     return p, [N(50), pad(0, -15000, 0, 20), pad(0, -5000, 0, 10), pad(0, 5000, 0, 10), pad(0, 15000, 0, 60), N(150),
                pad(1, 0, 0, 100), N(100), pad(1, 0, 0, 100), N(150)], o
 
+
+@case("hap_pad_move", "v51.23 finger haptics: right pad joystick (default medium): dead zone exit, travel ticks, edge; left pad mouse with them off")
+def _():
+    p = Profile()
+    p.analog(3, JOYSTICK, dz_in=2000); p.analog(2, MOUSE, speed=2000); p.pad_move(0, 1)
+    drag = [pad(1, x, 0, 20) for x in range(12000, 30001, 3000)]
+    def o(l, P):
+        need(_hap(l, 140) - _hap(l, 40) == 1, "leaving the dead zone: one", P)
+        need(_hap(l, 275) - _hap(l, 140) == 3, "dragging 20000 across: three ticks (%d)" % (_hap(l, 275) - _hap(l, 140)), P)
+        need(_hap(l, 400) - _hap(l, 275) == 1, "reaching the edge: one", P)
+        need(_hap(l, 900) == _hap(l, 400), "left pad with finger haptics off: none", P)
+        need(any(e["dx"] for e in l), "the left pad still moves the mouse", P)
+    return p, [N(40), pad(1, 0, 0, 50), pad(1, 10000, 0, 50)] + drag + [pad(1, 32000, 0, 60), pad(1, 32000, 0, 40), N(100)] + \
+           [pad(0, x, 0, 20) for x in range(-20000, 20001, 4000)] + [N(150)], o
 
 # real Steam Input layouts (hwt_vdf.py)
 sys.modules.setdefault("hwt", sys.modules[__name__])

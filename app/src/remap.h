@@ -294,6 +294,15 @@ struct remap_v9
  * order as remap_hapx_index(): bind, sbind, xbind, sclick, dpdiag, sdiag), when and where in its
  * btime flags. Triggers and gyro modes: haptics of their own (soft / full pull, tilt directions,
  * region edge) */
+/* v51.23 trackpad movement haptics (v10.pad_move, bits 0-2), as Steam Input's: a tick every so much
+ * finger travel, a stronger one at the edge of the pad and one when the finger leaves the centre
+ * dead zone (modes with one). Not in "to Steam" (Steam plays its own). */
+#define REMAP_PMOVE_DEFAULT 0 /* = medium (profiles from before v51.23 get it on) */
+#define REMAP_PMOVE_OFF 1
+#define REMAP_PMOVE_WEAK 2
+#define REMAP_PMOVE_MEDIUM 3
+#define REMAP_PMOVE_STRONG 4
+#define REMAP_PMOVE_LEVEL(v) ((v) & 7U)
 #define REMAP_HAPX_COUNT (REMAP_BIND_COUNT + REMAP_SHIFT_SRC_COUNT + REMAP_XBIND_COUNT + REMAP_SCLICK_COUNT + 4 + REMAP_SDIAG_COUNT)
 #define REMAP_HAPX_HOLD(x) ((x) & 7U)         /* 0 as the binding, 1 off, 2 tick, 3 click, 4 strong */
 #define REMAP_HAPX_DOUBLE(x) (((x) >> 3) & 7U) /* the double / release press set */
@@ -303,7 +312,8 @@ struct remap_v10
 	uint8_t trig_hap[2]; /* left, right trigger: soft and full pull (level, REMAP_MHAP_AT_*) */
 	uint8_t gyro_hap;    /* gyro tilt: each direction; region: the edge */
 	uint8_t dpad_hap[2]; /* physical D-pad, normal / shifted: each new direction or diagonal */
-	uint8_t reserved[3];
+	uint8_t pad_move[2]; /* v51.23: left, right trackpad: haptics as the finger moves (REMAP_PMOVE_*) */
+	uint8_t reserved[1];
 } __packed;
 
 struct remap_profile

@@ -128,6 +128,11 @@ int haptics_play_drop_sound(void);
 int haptics_play_beep(uint16_t frequency_hz, uint16_t duration_ms);
 /* remapper / gyro feedback on the trackpad actuators: 1 tick, 2 click, 3 strong pulse */
 int haptics_play_feedback(uint8_t level, uint8_t channels);
+/* v51.23 remapper trackpad movement haptics: strength 1 weak .. 3 strong; kind 0 a tick of finger
+ * travel, 1 out of the centre dead zone, 2 the edge of the pad. Also tells the firmware's own
+ * (lizard mode) movement ticks of that side to stay quiet for a while. */
+int haptics_play_pad_move(uint8_t strength, uint8_t kind, bool right);
+void haptics_pad_move_owned(bool right);
 /* where a haptic goes by a place setting (0 grips, 1 trackpads, 2 both): channels on the trackpads
  * (LEFT_0 / RIGHT_0) are moved or copied to the grips of the same side */
 uint8_t haptics_place_channels(int16_t place, uint8_t pad_channels);

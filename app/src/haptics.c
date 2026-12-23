@@ -1045,6 +1045,8 @@ static uint32_t haptics_approx_hypot(int32_t x, int32_t y)
 	return (value + 512U) >> 10;
 }
 
+static bool pad_move_is_owned(int i);
+
 void haptics_touchpad_update(bool right, bool pressure_active, bool touch_active, int16_t x,
                              int16_t y)
 {
@@ -1083,7 +1085,14 @@ void haptics_touchpad_update(bool right, bool pressure_active, bool touch_active
 	}
 
 	(void)ibex_setting_get(SETTING_HAPTIC_INCREMENT, &increment);
-	if(touch_active)
+	if(touch_active && pad_move_is_owned(right ? 1 : 0))
+	{
+		/* v51.23: the remapper plays this trackpad's movement haptics (its own setting) */
+		state->x = x;
+		state->y = y;
+		state->move_count = 0;
+	}
+	else if(touch_active)
 	{
 		if(state->touched)
 		{
@@ -2445,6 +2454,41 @@ int haptics_play_feedback_at(uint8_t level, int16_t place, uint8_t pad_channels)
 		return haptics_play_feedback(level, grips);
 	}
 	return haptics_play_feedback(level, haptics_place_channels(place, pad_channels));
+}
+
+static atomic_t pad_move_owned_ms[2];
+
+void haptics_pad_move_owned(bool right)
+{
+	atomic_set(&pad_move_owned_ms[right ? 1 : 0], (int32_t)k_uptime_get_32() | 1);
+}
+
+static bool pad_move_is_owned(int i)
+{
+	int32_t t = (int32_t)atomic_get(&pad_move_owned_ms[i]);
+
+	return t != 0 && (int32_t)k_uptime_get_32() - t < 100;
+}
+
+int haptics_play_pad_move(uint8_t strength, uint8_t kind, bool right)
+{
+	/* weak / medium / strong; the stock lizard mode tick is +2 dB */
+	static const int8_t tick_db[3] = { -6, -2, 2 };
+	static const int8_t edge_db[3] = { -6, -3, 0 };
+	struct haptics_effect effect = {
+		.type = kind == 2U ? HAPTICS_EFFECT_CLICK : HAPTICS_EFFECT_TICK,
+		.channels = right ? HAPTICS_CHANNEL_RIGHT_0 : HAPTICS_CHANNEL_LEFT_0,
+		.duration_ms = kind == 2U ? HAPTICS_CLICK_DURATION_MS : HAPTICS_TICK_DURATION_MS,
+	};
+
+	if(strength < 1U || strength > 3U)
+	{
+		return 0;
+	}
+	effect.gain_db = kind == 2U ? edge_db[strength - 1U]
+	                            : (int8_t)(tick_db[strength - 1U] + (kind == 1U ? 4 : 0));
+	haptics_pad_move_owned(right);
+	return haptics_submit_effect(&effect);
 }
 
 /* remapper / gyro feedback: 1 tick, 2 click, 3 strong pulse */

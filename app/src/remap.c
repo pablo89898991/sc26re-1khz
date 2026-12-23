@@ -1970,6 +1970,95 @@ static float wrap180(float d)
 	return d;
 }
 
+/* v51.23: trackpad movement haptics as in Steam Input (v10.pad_move): a tick every PMOVE_STEP of
+ * finger travel, a stronger one when the finger reaches the edge of the pad (again once it came
+ * back in), one when it leaves the centre dead zone of a mode that has one. Every remapper mode but
+ * "to Steam", which plays Steam's own. */
+#define PMOVE_STEP 6000.0f /* pad units (-32767..32767); the stock lizard mode tick is about as far */
+#define PMOVE_JITTER 1500.0f
+static void pad_move_fb(const struct remap_profile *p, int j, const struct remap_analog *an, bool touched,
+                        int16_t x, int16_t y)
+{
+	static bool was[2], at_edge[2], in_dz[2];
+	static int16_t lx[2], ly[2];
+	static float travel[2];
+	uint8_t v = REMAP_PMOVE_LEVEL(p->v10.pad_move[j]);
+	uint8_t st = v == REMAP_PMOVE_DEFAULT ? 2U : v >= REMAP_PMOVE_WEAK && v <= REMAP_PMOVE_STRONG ? (uint8_t)(v - 1U) : 0U;
+	/* the radial menu's centre is at least 20 % (as the mode itself) */
+	float dz = an->mode == REMAP_ANALOG_RADIAL ? MAX((float)an->dz_in * 0.0001f, 0.2f) : (float)an->dz_in * 0.0001f;
+	bool has_dz = dz > 0.0f && (an->mode == REMAP_ANALOG_JOYSTICK || an->mode == REMAP_ANALOG_XBOX ||
+	                            an->mode == REMAP_ANALOG_DPAD4 || an->mode == REMAP_ANALOG_DPAD8 ||
+	                            an->mode == REMAP_ANALOG_GATES || an->mode == REMAP_ANALOG_RADIAL);
+	float r = hypotf((float)x, (float)y) / 32767.0f;
+
+	if(an->mode == REMAP_ANALOG_PASS)
+	{
+		was[j] = false;
+		return;
+	}
+	haptics_pad_move_owned(j != 0); /* the firmware's own movement ticks stay quiet (also when off) */
+	if(!touched || st == 0U)
+	{
+		was[j] = false;
+		return;
+	}
+	if(!was[j])
+	{
+		was[j] = true;
+		lx[j] = x;
+		ly[j] = y;
+		travel[j] = 0.0f;
+		at_edge[j] = r >= 0.95f;
+		in_dz[j] = r < dz;
+		return;
+	}
+	{
+		/* as the stock lizard mode: only steps of more than PMOVE_JITTER count, so a resting
+		 * finger's noise never adds up to ticks */
+		float d = hypotf((float)x - (float)lx[j], (float)y - (float)ly[j]);
+
+		if(d > PMOVE_JITTER)
+		{
+			travel[j] += d;
+			lx[j] = x;
+			ly[j] = y;
+		}
+	}
+	if(!at_edge[j] && r >= 0.95f)
+	{
+		at_edge[j] = true;
+		travel[j] = 0.0f;
+		fb_count++;
+		(void)haptics_play_pad_move(st, 2U, j != 0);
+		return;
+	}
+	if(at_edge[j] && r < 0.85f)
+	{
+		at_edge[j] = false;
+	}
+	if(has_dz)
+	{
+		if(in_dz[j] && r >= dz)
+		{
+			in_dz[j] = false;
+			travel[j] = 0.0f;
+			fb_count++;
+			(void)haptics_play_pad_move(st, 1U, j != 0);
+			return;
+		}
+		if(!in_dz[j] && r < dz * 0.8f)
+		{
+			in_dz[j] = true;
+		}
+	}
+	if(travel[j] >= PMOVE_STEP)
+	{
+		travel[j] = 0.0f;
+		fb_count++;
+		(void)haptics_play_pad_move(st, 0U, j != 0);
+	}
+}
+
 /* v10: a mode haptic when the output reaches the edge (k 0, 1 sticks, 2, 3 pads; 4 .. 8 mouse
  * regions: sticks, pads, gyro), again once it came back in */
 static void edge_fb(int k, float m, bool on, uint8_t hap, int side, int place_default)
@@ -3189,6 +3278,7 @@ void remap_process(struct controller_report *r, float dt)
 		bool touched = (raw & BIT(j ? CONTROLLER_BUTTON_RIGHT_TOUCHPAD_TOUCH : CONTROLLER_BUTTON_LEFT_TOUCHPAD_TOUCH)) != 0U;
 
 		pad_act[j] = act;
+		pad_move_fb(p, j, an, touched, x, y);
 		int grid_zone = -1;
 
 		if(touched && an->mode == REMAP_ANALOG_GRID)

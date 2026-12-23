@@ -118,7 +118,7 @@
 <body>
 <div class="top">
   <div class="topin">
-    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-18c</span></div>
+    <div class="brand">SC2 <span class="hz">Remapper</span> <span class="note" id="pagever" title="page version — if it is older than expected, press Ctrl+F5">p.2026-12-23a</span></div>
     <button class="primary" id="connect">Connect controller</button>
     <span id="status" class="chip">not connected</span>
     <span id="batt" class="chip" hidden></span>
@@ -355,6 +355,7 @@
       <p><b>Soft pull</b> fires when the trigger passes the point you choose (1–100 %), <b>full pull</b> is the click at the end. Binding the soft pull takes the analog trigger away from Steam. <b>Xbox LT / RT (whole trigger, analog)</b> on the soft pull sends the whole trigger to the Xbox pad (every bit of travel, analog start / end applied, not only past the soft point); on any other input it is a full pull while held. Needs Pad output “Steam + Xbox” or “Xbox only” (USB cable, a Puck with the XInput option, or Bluetooth with the Xbox pad paired).</p>
       <h3>Haptics</h3>
       <p>Every binding has its own haptics (off / tick / click / strong) played on that side’s trackpad actuator when it fires — with turbo on every repeat (firmware v51 test 46+). With firmware v51.18 test 2+ a binding also chooses <b>when</b> (pressed, let go or both), <b>where</b> (as the input, left / right / both trackpads, the grips or everywhere) and a level of their own for the <b>long</b> and the <b>double / release press</b>. Every stick and trackpad mode, the triggers, the D-pad and the gyro tilt / region have <b>mode haptics</b> of their own in their settings (zones, steps, swipes, the edge, the flick, soft and full pull …), off unless set, and where they play. Gyro mouse haptics are on the gyro page.</p>
+      <p><b>Finger haptics</b> (firmware v51.23+): in every trackpad mode except “to Steam” the trackpad ticks as the finger moves across it, as in Steam Input — a tick every bit of travel (a finger resting still gives none), a stronger one when it reaches the edge of the pad (again once it came back in) and, in modes with a centre dead zone (D-pad, gates, joystick, Xbox stick, radial menu), one when it leaves the dead zone. Set it in the trackpad’s mode settings: medium (default), off, weak or strong, for the left and right trackpad of each profile. Steam layouts bring their trackpad haptic intensity along, and Export writes it back. In “to Steam” Steam plays its own trackpad haptics, on the trackpads (also while the controller turns or a trigger is held, v51.23+).</p>
       <h3>Touch sensors</h3>
       <p>Stick touch (capsense), grip touch (gripsense), trackpad touch and trackpad clicks are bindable like buttons.</p>
       <h3>Profiles</h3>
@@ -495,6 +496,8 @@ const modeNameL=(an,L)=>((isPad(an)?MODES_PAD:MODES_STICK).find(([v])=>v===prof[
 const dpLayout=L=>(L?prof[cur][shOff(1)+1]:prof[cur][16])?"4-way":"8-way"+(prof[cur][dgOffL(0,L)]&1?", exclusive diagonals":"");
 const modeName=an=>modeNameL(an,0)+(shBtn(GRP_OF_AN[an])?` <em>⇧ ${shName(GRP_OF_AN[an])}:</em> ${modeNameL(an,1)}`:"");
 const HAPT=[[0,"off"],[1,"tick (light)"],[2,"click"],[3,"strong"]];
+/* v51.23: trackpad movement haptics (v10.pad_move, left / right): 0 default = medium */
+const PMOVE=DPAD_HAP+2, PMOVE_OPT=[[0,"medium (default)"],[1,"off"],[2,"weak"],[4,"strong"]];
 /* v10: binding haptics - when, where, the long / double press sets' levels */
 const HWHEN=[[0,"when it fires (pressed)"],[1,"when let go"],[2,"both"]];
 const HWHERE=[[0,"as the input (its side / its setting)"],[1,"left trackpad"],[2,"right trackpad"],[3,"both trackpads"],[4,"grips"],[5,"everywhere (grips, then trackpads)"]];
@@ -928,6 +931,7 @@ function editor(){
     if(m===4&&!pad) h+=slider("asp",sp/100,0.1,50,0.1,"Speed","notches / s","at full tilt");
     if(m===4&&pad) h+=slider("asp",sp,5,180,1,"Step","°","degrees of circle per scroll step");
     if(!(pad&&m===0)) h+=mhapHtml("ahap",b[o+8],"Haptics",MHAP_NOTE(pad,m)+([1,2,5,9,10].includes(m)&&pad?" — so you know where you are without looking":""),MHAP_PAD);
+    if(pad&&m!==0) h+=`<div class="row2"><label>Finger haptics</label><select id="pmove">${PMOVE_OPT.map(([x,n])=>`<option value="${x}">${n}</option>`).join("")}</select><small>as in Steam Input: ticks as the finger moves, a stronger one at the edge of the pad${[1,2,5,6,10,12].includes(m)?" and one when it leaves the centre dead zone":""} — this trackpad, every mode of this profile</small></div>`;
     if(m===7&&b[o+8]&3) h+=slider("aflk",(prof[cur][anxOff(an)+7]>>3)*5||30,5,155,5,"Haptics every","°","of turning the flick stick");
     if(pad&&m===10){
       h+=slider("asp",Math.max(2,Math.min(10,sp||8)),2,10,1,"Slices","","1 = top, then clockwise");
@@ -1018,6 +1022,7 @@ function editor(){
     if($("#rinv")) $("#rinv").onchange=e=>{ b[o+1]=(b[o+1]&~2)|(e.target.checked?2:0); setDirty(); render(); };
     if($("#rfirst")) $("#rfirst").onchange=e=>{ b[o+1]=(b[o+1]&~8)|(e.target.checked?8:0); setDirty(); };
     mhapWire("ahap",()=>b[o+8],v=>{ b[o+8]=v; });
+    { const e=$("#pmove"), i=PMOVE+(an==="rp"?1:0); if(e){ e.value=String(b[i]===3?0:b[i]&7); if(e.selectedIndex<0) e.value="0"; e.onchange=()=>{ b[i]=+e.value; setDirty(); }; } }
     wireSl("aflk",v=>{ const xo=anxOff(an); b[xo+7]=(b[xo+7]&7)|(Math.round(v/5)<<3); });
     if(m===2) diagWire(AIDX[an]+1,useShift(g)?1:0);
     wireShift(g); ed.querySelectorAll("[data-sub]").forEach(e=>e.onclick=()=>openSel(e.dataset.sub));
