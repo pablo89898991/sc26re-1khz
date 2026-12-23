@@ -1485,6 +1485,12 @@ def main():
         for c in cases: c["sim"] = sim_run(c)["log"]
         doc = dict(version=2, slot=SLOT, cfg=cfg_names(), cases=cases)
         path = os.path.join(HERE, "../../web/hwtests.json")
+        # the Steam layout cases need the .vdf files (hwt_vdf.py): without a file its cases stay as
+        # exported before, with the log of today's simulator
+        have = {c["name"] for c in cases}
+        for c in json.load(open(path))["cases"] if os.path.exists(path) else []:
+            if c["name"].startswith("vdf_") and c["name"] not in have:
+                c["sim"] = sim_run(c)["log"]; cases.append(c)
         json.dump(doc, open(path, "w"), separators=(",", ":"))
         print("wrote %s: %d cases" % (path, len(cases)))
     elif cmd == "self":
