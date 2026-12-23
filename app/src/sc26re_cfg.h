@@ -118,6 +118,7 @@ enum sc26re_cfg_id
 	SC26RE_CFG_STOUCH_STOCK,   /* stick touch as stock: also on with the stick pushed past 12000 (1 on) */
 	SC26RE_CFG_PCLICK_STOCK,   /* trackpad pressure click as stock: only with a touch (1 on) */
 	SC26RE_CFG_RATE_STOCK,     /* reports at Valve's rate, 250 per second like its 250 Hz IMU (1 on) */
+	SC26RE_CFG_DOCK_CHARGE,    /* an "off" controller woken by a charger: 0 starts if the USB port answers like a PC (as Valve's), 1 only charges */
 	SC26RE_CFG_COUNT,
 };
 

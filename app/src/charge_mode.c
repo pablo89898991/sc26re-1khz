@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <hal/nrf_power.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/logging/log.h>
@@ -18,6 +19,7 @@
 #include "power.h"
 #include "puck_interface.h"
 #include "rgbw_led.h"
+#include "sc26re_cfg.h"
 #include "watchdog.h"
 
 LOG_MODULE_REGISTER(charge_mode);
@@ -37,6 +39,9 @@ static const struct rgbw_color led_peak_amber = { 26, 20, 0, 0 };
 static bool charge_contact_latched;
 static int64_t charge_contact_last_seen_ms;
 static int64_t puck_pilot_last_sample_ms;
+/* dock_charge 1: this charge-only mode ignores a USB port that answers like a PC (a charging hub's
+ * chip does); only the Steam button or taking the controller off ends it */
+static bool dock_hold;
 
 static bool steam_pressed(void)
 {
@@ -147,7 +152,7 @@ static enum charge_mode_result charge_mode_check_exit(void)
 		LOG_INF("charger removed, powering off");
 		power_off_quiet();
 	}
-	if(transport_usb_configured())
+	if(transport_usb_configured() && !dock_hold)
 	{
 		LOG_INF("USB configured, leaving charge-only mode");
 		return CHARGE_MODE_USB_CONFIGURED;
@@ -337,12 +342,29 @@ size_t charge_mode_boot_trace(uint8_t *out, size_t cap)
  * restart straight into charge-only mode. Any input (Steam included) keeps it running. */
 #define BOOT_DOCK_WINDOW_MS 25000
 static bool boot_dock_armed;
+static bool boot_dock_usb; /* dock_charge: a USB supply that shows up in that window counts too */
+
+/* dock_charge: did a charger start this "off" controller? Not after a restart (flashing, a radio
+ * switch, a crash: it was running) and not when Steam was the one that woke it */
+static bool woken_by_charger(void)
+{
+	const uint32_t not_charger = POWER_RESETREAS_SREQ_Msk | POWER_RESETREAS_DOG_Msk |
+	                             POWER_RESETREAS_LOCKUP_Msk | POWER_RESETREAS_OFF_Msk;
+
+	return (power_boot_reset_reason() & not_charger) == 0U && !power_boot_steam_raw();
+}
 
 void charge_mode_boot_poll(bool activity)
 {
 	if(!boot_dock_armed)
 	{
 		return;
+	}
+	if(boot_dock_usb && !activity && k_uptime_get() <= BOOT_DOCK_WINDOW_MS && transport_usb_attached())
+	{
+		LOG_WRN("woken by a USB charger, untouched: restarting into charge-only mode");
+		power_mark_charge_only();
+		sys_reboot(SYS_REBOOT_COLD);
 	}
 	if(activity || k_uptime_get() > BOOT_DOCK_WINDOW_MS || transport_usb_configured())
 	{
@@ -373,6 +395,7 @@ enum charge_mode_result charge_mode_run_if_needed(void)
 	bool usb_attached;
 
 	bool forced = power_take_charge_only();
+	bool dock_only = sc26re_cfg_get(SC26RE_CFG_DOCK_CHARGE) == 1 && (forced || woken_by_charger());
 
 	usb_attached = transport_usb_attached();
 	puck_contact = puck_contact_present();
@@ -388,11 +411,13 @@ enum charge_mode_result charge_mode_run_if_needed(void)
 		 * the Puck's first power pulse, and both look the same here; the Puck then stays
 		 * silent for ~11 s (measured). Watch the first seconds: see charge_mode_boot_poll */
 		boot_dock_armed = true;
+		boot_dock_usb = dock_only;
 		return cm_note(2, CHARGE_MODE_SKIPPED);
 	}
 	charge_mode_note_contact();
+	dock_hold = dock_only;
 
-	if(usb_attached && !puck_contact && !forced)
+	if(usb_attached && !puck_contact && !forced && !dock_only)
 	{
 		result = wait_for_usb_or_steam();
 		if(result != CHARGE_MODE_SKIPPED)
