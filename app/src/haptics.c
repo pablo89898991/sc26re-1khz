@@ -14,6 +14,7 @@
 #include "controller.h"
 #include "sc26re_cfg.h"
 #include "haptics.h"
+#include "haptics_stock.h"
 #include "valve_settings.h"
 #include "ibex_settings_registry.h"
 #include "sdl/controller_structs.h"
@@ -118,6 +119,7 @@ struct haptics_script_state
 	uint8_t index;
 	int8_t gain_db;
 	bool active;
+	bool stock; /* from the PC with "Stock haptics": plays as in Valve's firmware */
 };
 
 struct haptics_touchpad_state
@@ -196,7 +198,6 @@ struct haptics_touchpad_state
 		.delay_ms = (delay), \
 		.type = HAPTICS_SCRIPT_STEP_SCREAM, \
 		.channels = HAPTICS_SCRIPT_CURRENT_CHANNEL, \
-		.fixed_gain = true, \
 	}
 
 /* OFW script table at 0x5CC68. */
@@ -1109,6 +1110,7 @@ void haptics_touchpad_update(bool right, bool pressure_active, bool touch_active
 				struct haptics_effect effect = {
 					.type = HAPTICS_EFFECT_TICK,
 					.channels = channel,
+					.stock = sc26re_cfg_get(SC26RE_CFG_HAPTIC_STOCK) != 0,
 					.gain_db = HAPTICS_LIZARD_TICK_GAIN_DB,
 					.duration_ms = HAPTICS_TICK_DURATION_MS,
 				};
@@ -1134,6 +1136,7 @@ void haptics_touchpad_update(bool right, bool pressure_active, bool touch_active
 		struct haptics_effect effect = {
 			.type = HAPTICS_EFFECT_CLICK,
 			.channels = channel,
+			.stock = sc26re_cfg_get(SC26RE_CFG_HAPTIC_STOCK) != 0,
 			.gain_db = HAPTICS_LIZARD_CLICK_GAIN_DB,
 			.duration_ms = HAPTICS_CLICK_DURATION_MS,
 		};
@@ -1275,8 +1278,14 @@ static int8_t haptics_script_gain(int8_t base_gain_db, const struct haptics_scri
 	return (int8_t)CLAMP(gain_db, INT8_MIN, INT8_MAX);
 }
 
+static int haptics_script_submit(struct haptics_effect *effect, bool stock)
+{
+	effect->stock = stock;
+	return stock ? haptics_submit_effect_raw(effect) : haptics_submit_effect(effect);
+}
+
 static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
-                                    const struct haptics_script_step *step)
+                                    const struct haptics_script_step *step, bool stock)
 {
 	struct haptics_effect effect;
 	uint8_t channels = step->channels == HAPTICS_SCRIPT_CURRENT_CHANNEL ? channel : step->channels;
@@ -1294,7 +1303,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.off_us = step->off_us,
 				.repeat_count = step->repeat_count,
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_TONE:
 			effect = (struct haptics_effect){
@@ -1304,7 +1313,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.frequency_hz = safe_frequency(step->frequency_hz),
 				.duration_ms = safe_duration(step->duration_ms),
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_LFO_TONE:
 			effect = (struct haptics_effect){
@@ -1316,7 +1325,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.lfo_frequency_hz = step->lfo_frequency_hz,
 				.lfo_depth = step->lfo_depth,
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_LOG_SWEEP:
 			effect = (struct haptics_effect){
@@ -1328,7 +1337,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.duration_ms = safe_duration(step->duration_ms),
 				.invert_channels = step->invert_channels,
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_SCREAM:
 			effect = (struct haptics_effect){
@@ -1336,7 +1345,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.channels = channels,
 				.gain_db = haptics_script_gain(gain_db, step),
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_MEOW:
 			effect = (struct haptics_effect){
@@ -1344,7 +1353,7 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 				.channels = channels,
 				.gain_db = haptics_script_gain(gain_db, step),
 			};
-			(void)haptics_submit_effect(&effect);
+			(void)haptics_script_submit(&effect, stock);
 			return;
 		case HAPTICS_SCRIPT_STEP_END:
 		default:
@@ -1352,7 +1361,8 @@ static void haptics_script_run_step(uint8_t channel, int8_t gain_db,
 	}
 }
 
-static int haptics_start_script_on_channel(uint8_t channel, uint8_t script_id, int8_t gain_db)
+static int haptics_start_script_on_channel(uint8_t channel, uint8_t script_id, int8_t gain_db,
+                                           bool stock)
 {
 	struct haptics_script_state *state = NULL;
 	const struct haptics_script *script;
@@ -1396,6 +1406,7 @@ static int haptics_start_script_on_channel(uint8_t channel, uint8_t script_id, i
 	state->script = script;
 	state->index = 0;
 	state->gain_db = gain_db;
+	state->stock = stock;
 	state->active = true;
 	delay_ms = script->steps[0].delay_ms;
 	k_mutex_unlock(&haptics_script_mutex);
@@ -1411,7 +1422,7 @@ static int haptics_start_script_on_channel(uint8_t channel, uint8_t script_id, i
 	return err < 0 ? err : 0;
 }
 
-static int haptics_start_script(uint8_t channels, uint8_t script_id, int8_t gain_db)
+static int haptics_start_script(uint8_t channels, uint8_t script_id, int8_t gain_db, bool stock)
 {
 	int first_err = 0;
 
@@ -1429,7 +1440,8 @@ static int haptics_start_script(uint8_t channels, uint8_t script_id, int8_t gain
 			continue;
 		}
 
-		err = haptics_start_script_on_channel(haptics_script_states[i].channel, script_id, gain_db);
+		err = haptics_start_script_on_channel(haptics_script_states[i].channel, script_id, gain_db,
+		                                      stock);
 		if(first_err == 0 && err)
 		{
 			first_err = err;
@@ -1445,6 +1457,7 @@ static void haptics_script_work_handler(struct k_work *work)
 	const struct haptics_script_step *step;
 	uint8_t channel;
 	int8_t gain_db;
+	bool stock;
 	uint16_t delay_ms;
 
 	k_mutex_lock(&haptics_script_mutex, K_FOREVER);
@@ -1465,11 +1478,12 @@ static void haptics_script_work_handler(struct k_work *work)
 
 	channel = state->channel;
 	gain_db = state->gain_db;
+	stock = state->stock;
 	++state->index;
 	delay_ms = state->script->steps[state->index].delay_ms;
 	k_mutex_unlock(&haptics_script_mutex);
 
-	haptics_script_run_step(channel, gain_db, step);
+	haptics_script_run_step(channel, gain_db, step, stock);
 	(void)k_work_reschedule(&state->work, haptics_script_timeout(delay_ms));
 }
 
@@ -2041,7 +2055,7 @@ static int handle_haptic_script(const uint8_t *data, size_t len, bool log)
 		LOG_INF("haptics script side=0x%02x channels=%s script_id=%u gain_db=%d", data[0],
 		        haptics_channels_name(channels), data[1], (int8_t)data[2]);
 	}
-	(void)haptics_start_script(channels, data[1], (int8_t)data[2]);
+	(void)haptics_start_script(channels, data[1], (int8_t)data[2], false);
 	return 0;
 }
 
@@ -2378,8 +2392,163 @@ int haptics_handle_output_report(uint8_t report_id, const uint8_t *data, size_t 
 	}
 }
 
+/* "Stock haptics": the PC's haptics exactly as Valve's firmware (OFW 6B19C043) plays them: where
+ * Steam sends them, at its strength, with nothing moved, boosted, replaced or shortened. Our own
+ * haptics (remapper, gyro mouse, sounds) do not come this way. */
+static bool haptics_stock_on(void)
+{
+	return sc26re_cfg_get(SC26RE_CFG_HAPTIC_STOCK) != 0;
+}
+
+static int stock_submit(struct haptics_effect *effect)
+{
+	effect->stock = true;
+	hl_out = effect->channels;
+	return haptics_submit_effect_raw(effect);
+}
+
+static int stock_rumble(const uint8_t *data)
+{
+	uint16_t left = sys_get_le16(&data[3]);
+	uint16_t right = sys_get_le16(&data[6]);
+	int16_t offset_db = 0;
+	struct hstock_rumble r;
+	struct haptics_effect command;
+
+	(void)ibex_setting_get(HAPTICS_SETTING_RUMBLE_GAIN_DB_OFFSET, &offset_db);
+	r = hstock_rumble(sys_get_le16(&data[1]), left, right, offset_db);
+	command = (struct haptics_effect){
+		.type = right ? HAPTICS_EFFECT_RANDOM_LFO : HAPTICS_EFFECT_STOP,
+		.channels = HAPTICS_CHANNEL_RIGHT_1,
+		.gain_db = r.right_gain_db,
+		.frequency_hz = 50,
+		.duration_ms = 500,
+		.lfo_frequency_hz = r.right_rate_hz,
+	};
+	(void)stock_submit(&command);
+	command = (struct haptics_effect){
+		.type = left ? HAPTICS_EFFECT_LFO_TONE : HAPTICS_EFFECT_STOP,
+		.channels = HAPTICS_CHANNEL_LEFT_1,
+		.gain_db = r.left_gain_db,
+		.frequency_hz = 50,
+		.duration_ms = 500,
+		.lfo_frequency_hz = r.left_rate_hz,
+		.lfo_depth = 100,
+	};
+	(void)stock_submit(&command);
+	return 0;
+}
+
+static int stock_pulse(const uint8_t *data)
+{
+	struct haptics_effect command = {
+		.type = HAPTICS_EFFECT_PULSE_PERIODIC,
+		.channels = haptics_pulse_channels(data[0]),
+		.on_us = sys_get_le16(&data[1]),
+		.off_us = sys_get_le16(&data[3]),
+		.repeat_count = sys_get_le16(&data[5]),
+	};
+
+	if(command.on_us == 0)
+	{
+		command.type = HAPTICS_EFFECT_STOP;
+	}
+	else if(command.off_us == 0)
+	{
+		command.type = HAPTICS_EFFECT_TICK;
+		command.gain_db = 2;
+	}
+	else if(command.repeat_count == 3 || command.repeat_count == 4)
+	{
+		command.type = HAPTICS_EFFECT_CLICK;
+		command.gain_db = 4;
+	}
+	else if(command.repeat_count == 0)
+	{
+		return 0;
+	}
+	(void)stock_submit(&command);
+	return 0;
+}
+
+/* -ENOTSUP = not one of these: PCM streams go the usual way, which is Valve's already */
+static int stock_dispatch(uint8_t report_id, const uint8_t *data, size_t len)
+{
+	struct haptics_effect command = { 0 };
+	size_t need = report_id == ID_OUT_REPORT_HAPTIC_RUMBLE      ? HID_RUMBLE_OUTPUT_REPORT_BYTES
+	              : report_id == ID_OUT_REPORT_HAPTIC_PULSE     ? HID_HAPTIC_PULSE_OUTPUT_REPORT_BYTES
+	              : report_id == ID_OUT_REPORT_HAPTIC_COMMAND   ? HID_HAPTIC_COMMAND_REPORT_BYTES
+	              : report_id == ID_OUT_REPORT_HAPTIC_LFO_TONE  ? HID_HAPTIC_LFO_TONE_REPORT_BYTES
+	              : report_id == ID_OUT_REPORT_HAPTIC_LOG_SWEEP ? HID_HAPTIC_LOG_SWEEP_REPORT_BYTES
+	              : report_id == ID_OUT_REPORT_HAPTIC_SCRIPT    ? HID_HAPTIC_SCRIPT_REPORT_BYTES
+	                                                            : 0;
+
+	if(need == 0)
+	{
+		return -ENOTSUP;
+	}
+	if(len < HAPTICS_REPORT_PAYLOAD_BYTES(need))
+	{
+		return -EMSGSIZE;
+	}
+	command.channels = haptics_command_channels(data[0]);
+	switch(report_id)
+	{
+		case ID_OUT_REPORT_HAPTIC_RUMBLE:
+			return stock_rumble(data);
+		case ID_OUT_REPORT_HAPTIC_PULSE:
+			return stock_pulse(data);
+		case ID_OUT_REPORT_HAPTIC_COMMAND:
+			if(command.channels == 0)
+			{
+				return 0;
+			}
+			if(data[1] > HAPTIC_TYPE_CLICK)
+			{
+				return -EINVAL;
+			}
+			command.type = data[1] == HAPTIC_TYPE_OFF    ? HAPTICS_EFFECT_STOP
+			               : data[1] == HAPTIC_TYPE_TICK ? HAPTICS_EFFECT_TICK
+			                                             : HAPTICS_EFFECT_CLICK;
+			command.gain_db = (int8_t)data[2];
+			break;
+		case ID_OUT_REPORT_HAPTIC_LFO_TONE:
+			command.type = HAPTICS_EFFECT_LFO_TONE;
+			command.gain_db = (int8_t)data[1];
+			command.frequency_hz = sys_get_le16(&data[2]);
+			command.duration_ms = sys_get_le16(&data[4]);
+			command.lfo_frequency_hz = sys_get_le16(&data[6]);
+			command.lfo_depth = data[8];
+			break;
+		case ID_OUT_REPORT_HAPTIC_LOG_SWEEP:
+			command.type = HAPTICS_EFFECT_LOG_SWEEP;
+			command.gain_db = (int8_t)data[1];
+			command.duration_ms = sys_get_le16(&data[2]);
+			command.frequency_hz = sys_get_le16(&data[4]);
+			command.end_frequency_hz = sys_get_le16(&data[6]);
+			command.invert_channels = (data[0] & 0x7f) == 6   ? HAPTICS_CHANNEL_RIGHT_0
+			                          : (data[0] & 0x7f) == 7 ? HAPTICS_CHANNEL_RIGHT_1
+			                                                  : 0;
+			break;
+		default:
+			(void)haptics_start_script(command.channels, data[1], (int8_t)data[2], true);
+			return 0;
+	}
+	(void)stock_submit(&command);
+	return 0;
+}
+
 static int haptics_dispatch(uint8_t report_id, const uint8_t *data, size_t len, bool log)
 {
+	if(haptics_stock_on())
+	{
+		int r = stock_dispatch(report_id, data, len);
+
+		if(r != -ENOTSUP)
+		{
+			return r;
+		}
+	}
 	switch(report_id)
 	{
 		case ID_OUT_REPORT_HAPTIC_RUMBLE:
@@ -2646,7 +2815,7 @@ int haptics_play_system_sound(enum haptics_system_sound sound)
 		default:
 			return -EINVAL;
 	}
-	return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, script, gain_db);
+	return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, script, gain_db, false);
 }
 
 int haptics_play_power_sound(bool on)
@@ -2666,11 +2835,11 @@ int haptics_play_drop_sound(void)
 
 	if((int)roll < scream)
 	{
-		return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, 16U, 0);
+		return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, 16U, 0, false);
 	}
 	if((int)roll < scream + meow)
 	{
-		return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, 17U, 0);
+		return haptics_start_script(HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1, 17U, 0, false);
 	}
 	return 0;
 }

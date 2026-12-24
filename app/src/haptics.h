@@ -42,6 +42,7 @@ struct haptics_effect
 {
 	enum haptics_effect_type type;
 	uint8_t channels;
+	bool stock; /* played exactly as Valve's firmware does (haptics_stock.h) */
 	int8_t gain_db;
 	uint16_t frequency_hz;
 	uint16_t end_frequency_hz;

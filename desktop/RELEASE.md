@@ -1,8 +1,11 @@
-## SC26RE-1kHz Companion 1.7.2 for Windows and Linux
+## SC26RE-1kHz Companion 1.7.3 for Windows and Linux
 
 Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux version and for testing, and to **Wolv** for all the testing behind a Brook Wingman on the Switch.
 
-**New in 1.7.2: the pages as in firmware v51.23**
+**New in 1.7.3: the pages as in firmware v51.25**
+- **Stock haptics** (Stock settings): Steam's and games' haptics and rumble exactly as Valve's firmware plays them. STOCK CONTROLLER MODE includes it (needs firmware v51.25).
+
+**From 1.7.2: the pages as in firmware v51.23**
 - **Finger haptics** in every remapper trackpad mode except "to Steam": off, weak, medium (default) or strong for each trackpad and profile. Steam layouts bring their trackpad haptic intensity along (needs firmware v51.23).
 - **On a charger while off** (Controller settings, Power and LED): 1 = a charger only charges an "off" controller until Steam is pressed, for charging stands on a USB hub (needs firmware v51.23).
 - **Firmware Patcher** (Valve's own firmware): "USB 1000 Hz only" keeps Valve's report thread priority 8, by zofrea1.

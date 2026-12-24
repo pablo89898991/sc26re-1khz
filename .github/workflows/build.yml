@@ -58,6 +58,7 @@ jobs:
           (cd tools/ofw_emu && python3 core_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
           (cd tools/ofw_emu && python3 prs_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
           (cd tools/ofw_emu && python3 analog_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
+          python3 tools/ofw_emu/haptic_test.py /tmp/IBEX_FW_6B19C043.fw 2000
           (cd tools/ofw_emu && python3 imu_test.py /tmp/IBEX_FW_6B19C043.fw ../../zephyr/build-app-ibex/zephyr/zephyr.elf)
 
       - name: Build test variant (diagnostic counters in the settings paths)

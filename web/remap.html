@@ -265,7 +265,7 @@
       <p class="note" style="margin:0 0 10px">Each switch makes one part of the controller work as in Valve's firmware, without this firmware's extras for it. Everything else (1 kHz reports, the remapper, gyro mouse, Xbox mode, the other parts) stays as it is. Stored in the controller at once.</p>
       <div class="cards">
         <div class="card wide"><h3>STOCK CONTROLLER MODE</h3>
-          <p class="note cardnote">Turns on (or off) every switch below at once except the optional Stock report rate: the sticks, triggers, trackpads, grip sensors and the IMU then read as in Valve's current firmware (6B19C043), checked against Valve's own code in an ARM emulator. You can still turn single switches off afterwards. Stock IMU takes effect after the controller is switched off and on again; the rest works at once (firmware v51.22+).</p>
+          <p class="note cardnote">Turns on (or off) every switch below at once except the optional Stock report rate: the sticks, triggers, trackpads, grip sensors and the IMU then read, and Steam's haptics play (v51.25+), as in Valve's current firmware (6B19C043), checked against Valve's own code in an ARM emulator. You can still turn single switches off afterwards. Stock IMU takes effect after the controller is switched off and on again; the rest works at once (firmware v51.22+).</p>
           <div class="tools"><label><input type="checkbox" id="stockAll"> STOCK CONTROLLER MODE (all switches below)</label></div>
           <p class="note cardnote" id="stockAllSt"></p>
         </div>
@@ -298,6 +298,11 @@
           <p class="note cardnote">Valve's firmware reports the trackpad click (pressing the pad) only while a finger is detected on it; this firmware also clicks without one (a nail, a glove). On: as Valve. Works at once (firmware v51.22+).</p>
           <div class="tools"><label><input type="checkbox" id="pclickStock"> Stock trackpad click (as Valve's firmware)</label></div>
           <p class="note cardnote" id="pclickStockSt"></p>
+        </div>
+        <div class="card wide"><h3>Stock haptics</h3>
+          <p class="note cardnote">Steam's and games' haptics and rumble exactly as Valve's firmware plays them: where Steam sends them, at its strength, length and feel. Nothing is moved to the grips, made stronger or replaced. While this is on, <b>Trigger haptics on</b> and <b>Gyro haptics on</b> do not act on Steam's haptics, and with the firmware's <b>Rotational haptics</b> on you feel those and Steam's own. Good to know: Valve's firmware never plays ticks and clicks on the grips, only rumble and tones. Haptics you set up in the remapper and the gyro mouse, and Haptics volume, work as before. Works at once (firmware v51.25+).</p>
+          <div class="tools"><label><input type="checkbox" id="hapticStock"> Stock haptics (as Valve's firmware)</label></div>
+          <p class="note cardnote" id="hapticStockSt"></p>
         </div>
         <div class="card wide"><h3>Stock report rate (optional)</h3>
           <p class="note cardnote">Reports at Valve's rate: 250 per second (Valve's firmware sends them with its 250 Hz motion sensor), instead of this firmware's up to 1000. Button presses still go out at once. Not part of STOCK CONTROLLER MODE: turn it on here if you want it. The Report rate setting under Controller settings is ignored while this is on. Works at once (firmware v51.22+).</p>
@@ -367,7 +372,7 @@
       <p>Gyro settings, gyro as mouse (on/off: <b>Steam + View</b>) and gyro as a <b>joystick</b> (right or left stick, with dead zone, anti dead zone, full-deflection speed and response curve) are on the “Gyro &amp; gyro mouse” page, the same for every profile. The mouse also has a response curve and acceleration (off by default, so the real-world sensitivity stays 1:1).</p>
       <p><b>Two sets of dead bands.</b> The <b>Dead bands</b> under Gyro calibration act only on the gyro in the pad report, the one Steam Input and games read; the full calibration sets them from the gyro's noise at rest. The <b>Mouse dead bands</b> (Advanced) act only on the firmware's gyro mouse and gyro joystick, and only you set them (off by default), so a calibration never changes your aim. Neither set affects the other. <b>Copy to mouse dead bands</b> and <b>Copy to gyro dead bands</b> copy the values and soft / hard from one set to the other; then press Apply or Save.</p>
       <h3>Stock settings (as Valve's firmware)</h3>
-      <p>The <b>Stock settings</b> tab makes parts of the controller work exactly as in Valve's firmware (6AE90BC5 and the current 6B19C043, the same code for these parts), without this firmware's extras for them: <b>Stock sticks</b>, <b>Stock triggers</b>, <b>Stock trackpads</b>, <b>Stock grip sensors</b>, <b>Stock stick touch</b> (also touched while the stick is pushed past about 37 %), <b>Stock trackpad click</b> (only with a finger on the pad) and <b>Stock IMU</b>. <b>STOCK CONTROLLER MODE</b> turns all of them on or off at once; <b>Stock report rate</b> (250 reports/s) is separate and optional; single switches can still be changed afterwards. The math was checked against Valve's own code in an ARM emulator. The remapper, gyro mouse, Xbox mode and 1 kHz reports stay available. Stock IMU needs the controller switched off and on again; the others work at once. A factory reset turns them all off.</p>
+      <p>The <b>Stock settings</b> tab makes parts of the controller work exactly as in Valve's firmware (6AE90BC5 and the current 6B19C043, the same code for these parts), without this firmware's extras for them: <b>Stock sticks</b>, <b>Stock triggers</b>, <b>Stock trackpads</b>, <b>Stock grip sensors</b>, <b>Stock stick touch</b> (also touched while the stick is pushed past about 37 %), <b>Stock trackpad click</b> (only with a finger on the pad), <b>Stock haptics</b> (Steam's haptics and rumble where Steam sends them and at its strength, v51.25+) and <b>Stock IMU</b>. <b>STOCK CONTROLLER MODE</b> turns all of them on or off at once; <b>Stock report rate</b> (250 reports/s) is separate and optional; single switches can still be changed afterwards. The math was checked against Valve's own code in an ARM emulator. The remapper, gyro mouse, Xbox mode and 1 kHz reports stay available. Stock IMU needs the controller switched off and on again; the others work at once. A factory reset turns them all off.</p>
       <h3>Gyro mouse densify (SC26RE-1kHz Companion)</h3>
       <p>While the Companion app runs (Windows, Linux), the gyro mouse movement goes to the app instead of a mouse report and the app moves the cursor in smaller steps at a steady rate (tray icon → <b>Gyro mouse densify</b>: Off, 1000, 2000 (recommended) or 4000 per second), predicting at most one step ahead; the total movement stays the same. It works for the gyro mouse of the remapper and the Steam + View one. When the app is closed the controller sends mouse reports again. It works over USB, the Puck and Bluetooth; the tray tooltip shows the reports and cursor steps per second. For a problem report, start the app with the environment variable <code>SC26RE_DENSIFY_DIAG=1</code>: it writes <code>sc26re-densify-diag.txt</code> to Downloads.</p>
     </div>
@@ -1807,6 +1812,7 @@ $("#imuStock").onchange=async e=>{ const st=$("#imuStockSt"), v=e.target.checked
 const STOCK_SW=[["tpStock","tp_stock","stock trackpads","trackpads"],["gripStock","grip_stock","stock grip sensors","grip sensors"],
   ["stickStock","stick_stock","stock sticks","sticks"],["trigStock","trig_stock","stock triggers","triggers"],
   ["stouchStock","stouch_stock","stock stick touch","stick touch"],["pclickStock","pclick_stock","stock trackpad click","trackpad click"],
+  ["hapticStock","haptic_stock","stock haptics","haptics","v51.25+"],
   ["rateStock","rate_stock","stock report rate (250/s)","report rate"]];
 /* optional switches, not part of STOCK CONTROLLER MODE */
 const STOCK_OPT=new Set(["rate_stock"]);
@@ -1814,8 +1820,8 @@ function stockAllShow(){ const all=["imuStock",...STOCK_SW.filter(x=>!STOCK_OPT.
   const on=all.filter(e=>e.checked).length; $("#stockAll").checked=all.length>0&&on===all.length; $("#stockAll").indeterminate=on>0&&on<all.length;
   $("#stockAll").disabled=all.length===0; }
 async function stockSwRead(){
-  for(const [id,n] of STOCK_SW){ const st=$("#"+id+"St");
-    try{ const v=await cfgGet(n); if(v===null){ $("#"+id).disabled=true; st.innerHTML='<span class="warn">this firmware does not have it (v51.22+)</span>'; continue; }
+  for(const [id,n,,,since] of STOCK_SW){ const st=$("#"+id+"St");
+    try{ const v=await cfgGet(n); if(v===null){ $("#"+id).disabled=true; st.innerHTML=`<span class="warn">this firmware does not have it (${since||"v51.22+"})</span>`; continue; }
       $("#"+id).disabled=false; $("#"+id).checked=v===1; st.textContent=v===1?"on (stored)":""; }catch(e){} }
   stockAllShow(); }
 for(const [id,n,what,part] of STOCK_SW)

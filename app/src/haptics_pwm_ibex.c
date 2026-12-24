@@ -17,6 +17,8 @@
 #include <zephyr/sys/util.h>
 
 #include "haptics.h"
+#include "haptics_stock.h"
+#include "sc26re_cfg.h"
 #include "haptics_waveforms.h"
 #include "hwtest.h"
 
@@ -118,6 +120,7 @@ enum ibex_haptics_effect_kind
 	IBEX_HAPTICS_EFFECT_LOG_SWEEP,
 	IBEX_HAPTICS_EFFECT_RANDOM_LFO,
 	IBEX_HAPTICS_EFFECT_PCM,
+	IBEX_HAPTICS_EFFECT_STOCK,
 };
 
 enum ibex_haptics_effect_slot
@@ -139,18 +142,25 @@ struct ibex_haptics_channel_state
 	uint32_t sample_index;
 	uint32_t total_samples;
 	bool invert;
-	const void *waveform;
-	uint32_t waveform_len;
-	uint32_t waveform_rate_hz;
-	uint32_t waveform_output_rate_hz;
-	uint32_t waveform_source_index;
-	uint32_t waveform_phase;
-	uint8_t waveform_format;
-	float phase;
-	float phase_step;
-	float lfo_phase;
-	float lfo_phase_step;
-	float lfo_depth;
+	union /* the stock player needs none of our effects' fields */
+	{
+		struct
+		{
+			const void *waveform;
+			uint32_t waveform_len;
+			uint32_t waveform_rate_hz;
+			uint32_t waveform_output_rate_hz;
+			uint32_t waveform_source_index;
+			uint32_t waveform_phase;
+			uint8_t waveform_format;
+			float phase;
+			float phase_step;
+			float lfo_phase;
+			float lfo_phase_step;
+			float lfo_depth;
+		};
+		struct hstock_state stock;
+	};
 	uint32_t period_samples;
 	uint32_t high_samples;
 	uint32_t repeat_count;
@@ -942,6 +952,18 @@ static float render_pcm_sample(struct ibex_haptics_channel_state *state, const u
 	return sample;
 }
 
+static float render_stock_sample(struct ibex_haptics_channel_state *state)
+{
+	bool done;
+	float sample = hstock_step(&state->stock, haptics_prng_next15, &done);
+
+	if(done)
+	{
+		channel_stop(state);
+	}
+	return sample;
+}
+
 static float render_effect_sample(struct ibex_haptics_channel_state *state, size_t channel)
 {
 	switch(state->kind)
@@ -958,16 +980,34 @@ static float render_effect_sample(struct ibex_haptics_channel_state *state, size
 			return render_random_lfo_sample(state);
 		case IBEX_HAPTICS_EFFECT_PCM:
 			return render_pcm_sample(state, haptics_pcm_buffers[channel]);
+		case IBEX_HAPTICS_EFFECT_STOCK:
+			return render_stock_sample(state);
 		case IBEX_HAPTICS_EFFECT_IDLE:
 		default:
 			return 0.0f;
 	}
 }
 
+/* the master gain with Valve's range, -30..+30 dB (asked for every sample: computed once per value) */
+static float stock_master_gain(int8_t db)
+{
+	static int8_t cached_db;
+	static float cached = 1.0f;
+
+	if(db != cached_db)
+	{
+		cached = hstock_gain(db);
+		cached_db = db;
+	}
+	return cached;
+}
+
 static float render_output_channel_sample(size_t channel)
 {
 	float sample = 0.0f;
-	float master_gain = gain_from_db((int8_t)atomic_get(&haptics_master_gain_db));
+	int8_t master_db = (int8_t)atomic_get(&haptics_master_gain_db);
+	float master_gain = sc26re_cfg_get(SC26RE_CFG_HAPTIC_STOCK) != 0 ? stock_master_gain(master_db)
+	                                                                 : gain_from_db(master_db);
 
 	for(size_t slot = 0; slot < IBEX_HAPTICS_EFFECT_SLOT_COUNT; ++slot)
 	{
@@ -1563,6 +1603,7 @@ struct waveform_context
 	uint8_t waveform_format;
 	uint32_t waveform_rate_hz;
 	int8_t gain_db;
+	bool stock; /* as Valve's driver: the command's gain, and one sample of the wave per output sample */
 	bool use_gain; /* OFW ignores the gain for table waveforms; our grip tick honours it */
 };
 
@@ -1571,8 +1612,13 @@ static void apply_waveform(struct ibex_haptics_channel_state *state, size_t inde
 	const struct waveform_context *waveform = context;
 
 	channel_start_waveform(state, waveform->waveform, waveform->waveform_len,
-	                       waveform->waveform_format, waveform->waveform_rate_hz, waveform->gain_db,
-	                       channel_sample_rate_hz(index));
+	                       waveform->waveform_format,
+	                       waveform->stock ? channel_sample_rate_hz(index) : waveform->waveform_rate_hz,
+	                       waveform->gain_db, channel_sample_rate_hz(index));
+	if(waveform->stock)
+	{
+		state->gain = hstock_gain(waveform->gain_db);
+	}
 	if(waveform->use_gain)
 	{
 		state->gain = gain_from_db(waveform->gain_db);
@@ -1929,8 +1975,117 @@ static int submit_grip_tick(uint8_t grip_channels, int8_t gain_db,
 }
 #endif
 
+struct stock_context
+{
+	uint8_t slot;
+	struct hstock_params params;
+	uint8_t invert_channels;
+};
+
+static void apply_stock(struct ibex_haptics_channel_state *state, size_t index, void *context)
+{
+	struct stock_context *stock = context;
+	bool was = state->kind == IBEX_HAPTICS_EFFECT_STOCK;
+	struct hstock_state next = state->stock;
+
+	stock->params.invert = (stock->invert_channels & channel_mask_from_index(index)) != 0;
+	was = hstock_start(&next, was, stock->slot, &stock->params, channel_sample_rate_hz(index));
+	channel_stop(state);
+	if(was)
+	{
+		state->kind = IBEX_HAPTICS_EFFECT_STOCK;
+		state->stock = next;
+	}
+}
+
+BUILD_ASSERT((int)HSTOCK_TICK == (int)IBEX_HAPTICS_SLOT_TICK &&
+             (int)HSTOCK_SWEEP == (int)IBEX_HAPTICS_SLOT_LOG_SWEEP);
+
+/* the effect as Valve's driver plays it: a new one always replaces the one in its slot, and slots
+ * the driver refuses on these outputs are left alone */
+static int stock_effect(const struct haptics_effect *effect)
+{
+	uint8_t pads = effect->channels & HAPTICS_CHANNELS_PRIMARY;
+	uint8_t grips = effect->channels & (HAPTICS_CHANNEL_LEFT_1 | HAPTICS_CHANNEL_RIGHT_1);
+	struct stock_context context = {
+		.invert_channels = effect->invert_channels,
+		.params = {
+			.gain_db = effect->gain_db,
+			.on_us = effect->on_us,
+			.off_us = effect->off_us,
+			.repeat = effect->repeat_count,
+			.freq_hz = effect->frequency_hz,
+			.duration_ms = effect->duration_ms,
+			.rate_hz = effect->lfo_frequency_hz,
+			.depth = effect->lfo_depth,
+			.start_hz = effect->frequency_hz,
+			.end_hz = effect->end_frequency_hz,
+		},
+	};
+
+	switch(effect->type)
+	{
+		case HAPTICS_EFFECT_STOP:
+			for(int slot = 0; slot < IBEX_HAPTICS_EFFECT_SLOT_COUNT; ++slot)
+			{
+				uint8_t channels = ((HSTOCK_PAD_REFUSED >> slot) & 1U ? 0U : pads) |
+				                   ((HSTOCK_GRIP_REFUSED >> slot) & 1U ? 0U : grips);
+
+				if(channels != 0)
+				{
+					(void)submit_channels(channels, slot, apply_stop, NULL, 0);
+				}
+			}
+			return 0;
+		case HAPTICS_EFFECT_TICK:
+			context.slot = HSTOCK_TICK;
+			context.params.wave = haptics_waveform_tick;
+			context.params.wave_len = ARRAY_SIZE(haptics_waveform_tick);
+			break;
+		case HAPTICS_EFFECT_CLICK:
+			context.slot = HSTOCK_CLICK;
+			context.params.wave = haptics_waveform_click;
+			context.params.wave_len = ARRAY_SIZE(haptics_waveform_click);
+			break;
+		case HAPTICS_EFFECT_PULSE_PERIODIC:
+			context.slot = HSTOCK_PULSE;
+			break;
+		case HAPTICS_EFFECT_TONE:
+		case HAPTICS_EFFECT_LFO_TONE:
+			context.slot = HSTOCK_LFO;
+			break;
+		case HAPTICS_EFFECT_RANDOM_LFO:
+			context.slot = HSTOCK_RANDOM;
+			context.params.freq_hz = -context.params.freq_hz; /* Valve gives -50 Hz */
+			break;
+		case HAPTICS_EFFECT_LOG_SWEEP:
+			context.slot = HSTOCK_SWEEP;
+			break;
+		default:
+			return -ENOTSUP;
+	}
+	if((HSTOCK_PAD_REFUSED >> context.slot) & 1U)
+	{
+		pads = 0;
+	}
+	if((HSTOCK_GRIP_REFUSED >> context.slot) & 1U)
+	{
+		grips = 0;
+	}
+	return submit_channels(pads | grips, context.slot, apply_stock, &context, 0);
+}
+
 int haptics_backend_effect(const struct haptics_effect *effect)
 {
+	if(effect->stock)
+	{
+		int err = stock_effect(effect);
+
+		if(err != -ENOTSUP)
+		{
+			return err;
+		}
+	}
 #if CONFIG_IBEX_HAPTICS_GRIP_TICK_HZ > 0
 	if(effect->type == HAPTICS_EFFECT_TICK || effect->type == HAPTICS_EFFECT_PULSE_ONE_SHOT ||
 	   effect->type == HAPTICS_EFFECT_BUTTON_PULSE || effect->type == HAPTICS_EFFECT_CLICK ||
@@ -2131,6 +2286,7 @@ int haptics_backend_effect(const struct haptics_effect *effect)
 				.waveform_len = ARRAY_SIZE(haptics_waveform_scream),
 				.waveform_format = HAPTICS_WAVEFORM_SCREAM_SAMPLE_FORMAT,
 				.waveform_rate_hz = HAPTICS_WAVEFORM_SCREAM_SAMPLE_RATE_HZ,
+				.stock = effect->stock,
 				.gain_db = effect->gain_db,
 			};
 
@@ -2144,6 +2300,7 @@ int haptics_backend_effect(const struct haptics_effect *effect)
 				.waveform_len = ARRAY_SIZE(haptics_waveform_meow),
 				.waveform_format = HAPTICS_WAVEFORM_MEOW_SAMPLE_FORMAT,
 				.waveform_rate_hz = HAPTICS_WAVEFORM_MEOW_SAMPLE_RATE_HZ,
+				.stock = effect->stock,
 				.gain_db = effect->gain_db,
 			};
 
@@ -2200,7 +2357,7 @@ int haptics_backend_get_debug(struct haptics_backend_debug *debug)
 int haptics_backend_set_master_gain_db(int16_t gain_db)
 {
 	atomic_set(&haptics_master_gain_db,
-	           CLAMP((int32_t)gain_db, IBEX_HAPTICS_GAIN_DB_MIN, IBEX_HAPTICS_GAIN_DB_MAX));
+	           CLAMP((int32_t)gain_db, INT8_MIN, INT8_MAX));
 	return 0;
 }
 
