@@ -5,7 +5,7 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 **New in 1.7.3: the pages as in firmware v51.25**
 - **Stock haptics** (Stock settings): Steam's and games' haptics and rumble exactly as Valve's firmware plays them. STOCK CONTROLLER MODE includes it (needs firmware v51.25).
 - **Even movement (trackball)** (Controller settings, Trackpads): the switch for the firmware's fix of Steam's trackball.
-- **Touch sensitivity** (Controller settings, Trackpads) and **Breathing LED on USB** (Power and LED): the switches for two new firmware settings.
+- **Touch sensitivity on the cable** (Controller settings, Trackpads) and **Breathing LED on USB** (Power and LED): the switches for two new firmware settings.
 - **Report Meter:** "keep settings" is off by default when flashing.
 
 **From 1.7.2: the pages as in firmware v51.23**

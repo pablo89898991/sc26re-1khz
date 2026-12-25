@@ -1353,10 +1353,13 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_OFF, OLYMPUS_RELEASE_THRESHOLD);
 	{
 		/* setting tp_touch, per mille of Steam's touch / release thresholds; level 1 = unchanged,
-		 * 3 = default: closest to a controller on Valve's firmware, compared by hand side by side */
+		 * 3 = default: closest to a controller on Valve's firmware, compared by hand side by side
+		 * on the cable. Only while a charger / USB powers the controller: on battery the pads feel
+		 * the finger less, and level 3 let go of it in the middle of a movement (47 lifts in 173 s
+		 * of touch, 2 in 47 s with level 1; Puck, v51.25 test) */
 		static const uint16_t on[] = { 1000, 1231, 1462, 1769, 2154 };
 		static const uint16_t off[] = { 1000, 1250, 1500, 1800, 2200 };
-		uint32_t level = CLAMP(sc26re_cfg_get(SC26RE_CFG_TP_TOUCH), 1, 5) - 1;
+		uint32_t level = olympus_on_battery ? 0U : CLAMP(sc26re_cfg_get(SC26RE_CFG_TP_TOUCH), 1, 5) - 1;
 
 		touch_threshold = touch_threshold * on[level] / 1000;
 		release_threshold = release_threshold * off[level] / 1000;
