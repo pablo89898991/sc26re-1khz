@@ -16,7 +16,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 - **Gyro at 1000 Hz** (accelerometer 500 Hz), with fresh motion data in almost every report.
 - **Trackpads polled every 1 ms** instead of every 4 ms (about 300 frames per second while touched, up from 250).
 - **Even trackpad movement** (v51.25+): Steam gets the finger's movement spread evenly over the 1000 reports per second, so its trackball keeps the right speed when you let go. Costs about 4 ms on trackpad movement in Steam only; it can be switched off.
-- **Trackpad touch sensitivity** (v51.25+): stock by default, four less sensitive levels.
+- **Trackpad touch sensitivity** (v51.25+): five levels; the default, 3, felt closest to a controller on Valve's firmware.
 - **Breathing green LED while charging on USB** (v51.25+), as Valve's; it can be switched off.
 
 **A remapper inside the controller**

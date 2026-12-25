@@ -1352,7 +1352,8 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	release_threshold =
 	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_OFF, OLYMPUS_RELEASE_THRESHOLD);
 	{
-		/* setting tp_touch, per mille of Steam's touch / release thresholds; level 1 = unchanged */
+		/* setting tp_touch, per mille of Steam's touch / release thresholds; level 1 = unchanged,
+		 * 3 = default: closest to a controller on Valve's firmware, compared by hand side by side */
 		static const uint16_t on[] = { 1000, 1231, 1462, 1769, 2154 };
 		static const uint16_t off[] = { 1000, 1250, 1500, 1800, 2200 };
 		uint32_t level = CLAMP(sc26re_cfg_get(SC26RE_CFG_TP_TOUCH), 1, 5) - 1;

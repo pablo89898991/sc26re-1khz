@@ -121,7 +121,7 @@ enum sc26re_cfg_id
 	SC26RE_CFG_DOCK_CHARGE,    /* an "off" controller woken by a charger: 0 starts if the USB port answers like a PC (as Valve's), 1 only charges */
 	SC26RE_CFG_TP_EVEN,        /* trackpad movement spread evenly over the reports to the PC (pad_even.h) */
 	SC26RE_CFG_HAPTIC_STOCK,   /* the PC's haptics exactly as Valve's firmware plays them (haptics_stock.h) */
-	SC26RE_CFG_TP_TOUCH,       /* trackpad touch sensitivity: 1 = Steam's thresholds .. 5 = least sensitive */
+	SC26RE_CFG_TP_TOUCH,       /* trackpad touch sensitivity: 1 = Steam's thresholds, 3 = default, 5 = least */
 	SC26RE_CFG_USB_CHARGE_LED, /* the default green LED breathes on USB while charging, as stock does */
 	SC26RE_CFG_COUNT,
 };
