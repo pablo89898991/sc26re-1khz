@@ -595,6 +595,50 @@ static void set_boot_led(bool usb_radio_off)
  *  - not connected: slow blink, 100 ms fade in, 900 ms on, 100 ms fade out, 900 ms off
  * The blink scales the current colour, so Steam's colour and the dock LED are untouched.
  */
+/*
+ * On USB while charging, as OFW 6B19C043's LED thread (0x1795e): the green fades out over 1.8 s and
+ * back in over 1.8 s until the battery is full, then steady. Only the firmware's own green breathes:
+ * a colour from Steam or a remapper profile stays as set. The last fade runs to its end.
+ */
+static uint8_t usb_charge_led_level(int64_t now)
+{
+	static int64_t since_ms, checked_ms;
+	static bool charging;
+	struct rgbw_color c = rgbw_led_get();
+	uint32_t t;
+
+	if(sc26re_cfg_get(SC26RE_CFG_USB_CHARGE_LED) == 0 || !transport_usb_configured() ||
+	   charge_mode_dock_led_active() || c.r != 0U || c.g != 255U || c.b != 0U || c.w != 0U)
+	{
+		since_ms = 0;
+		checked_ms = 0;
+		return 100U;
+	}
+	if(checked_ms == 0 || now - checked_ms >= 1000)
+	{
+		struct controller_battery_report b;
+
+		checked_ms = now;
+		charging = battery_get_status(&b) == 0 && b.charger_type != 0U && !b.charge_complete &&
+		           b.level_percent < 100U;
+	}
+	if(since_ms == 0)
+	{
+		if(!charging)
+		{
+			return 100U;
+		}
+		since_ms = now;
+	}
+	t = (uint32_t)(now - since_ms);
+	if(t >= 3600U)
+	{
+		since_ms = charging ? now : 0;
+		return 100U;
+	}
+	return (uint8_t)((t < 1800U ? 1800U - t : t - 1800U) / 18U);
+}
+
 static void link_led_poll(bool wireless)
 {
 	static int64_t phase_start_ms;
@@ -651,6 +695,10 @@ static void link_led_poll(bool wireless)
 	{
 		t %= 525U;
 		level = (t < 75U || (t >= 150U && t < 225U)) ? 100U : 0U;
+	}
+	else if(!boot_guard_safe_mode())
+	{
+		level = usb_charge_led_level(now);
 	}
 	rgbw_led_set_indicator_level(level);
 }

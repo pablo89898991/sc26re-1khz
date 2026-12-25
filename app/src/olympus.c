@@ -1351,6 +1351,15 @@ static void decode_pad(struct olympus_pad_state *state, const int16_t *x_samples
 	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_ON, OLYMPUS_TOUCH_THRESHOLD);
 	release_threshold =
 	    registry_setting_or_default(IBEX_SETTING_TIMP_TOUCH_THRESHOLD_OFF, OLYMPUS_RELEASE_THRESHOLD);
+	{
+		/* setting tp_touch, per mille of Steam's touch / release thresholds; level 1 = unchanged */
+		static const uint16_t on[] = { 1000, 1231, 1462, 1769, 2154 };
+		static const uint16_t off[] = { 1000, 1250, 1500, 1800, 2200 };
+		uint32_t level = CLAMP(sc26re_cfg_get(SC26RE_CFG_TP_TOUCH), 1, 5) - 1;
+
+		touch_threshold = touch_threshold * on[level] / 1000;
+		release_threshold = release_threshold * off[level] / 1000;
+	}
 	grip_touch = grip_touch_threshold();
 	grip_release = grip_release_threshold(grip_touch);
 	filtered_pressure =

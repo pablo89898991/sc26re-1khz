@@ -139,6 +139,8 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 	[SC26RE_CFG_DOCK_CHARGE] = { "dock_charge", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_TP_EVEN] = { "tp_even", 1, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_HAPTIC_STOCK] = { "haptic_stock", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_TP_TOUCH] = { "tp_touch", 1, 1, 5, NO_REGISTRY, 1 },
+	[SC26RE_CFG_USB_CHARGE_LED] = { "usb_charge_led", 1, 0, 1, NO_REGISTRY, 1 },
 };
 
 int16_t sc26re_cfg_values[SC26RE_CFG_COUNT];
