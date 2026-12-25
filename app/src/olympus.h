@@ -57,7 +57,7 @@ int olympus_pressure_cal(uint8_t stage);
 void olympus_pressure_cal_state(uint8_t out[10]);
 void olympus_read_report(struct controller_report *report);
 bool olympus_even_on(void);
-void olympus_even_pads(const struct controller_report *report, int16_t pads[4]);
+void olympus_even_body(uint8_t *body, uint32_t frame_us, uint32_t at_us);
 void olympus_get_debug_snapshot(struct olympus_debug_snapshot *snapshot);
 int olympus_read_descriptor(uint8_t descriptor[OLYMPUS_DESCRIPTOR_SIZE]);
 /* trackpad controller firmware: product, version, revision (0 = ok) */

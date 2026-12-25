@@ -19,6 +19,7 @@
 #include "lizard.h"
 #include "power.h"
 #include "sdl/controller_structs.h"
+#include "olympus.h"
 #include "triton_state_report.h"
 #include "valve_feature.h"
 #include "valve_hid_report_map.h"
@@ -104,6 +105,10 @@ static uint8_t mouse_turn;
 static uint32_t pending_imu_ts;
 static uint32_t submitted_imu_ts;
 static uint32_t next_state_imu_ts;
+/* the same for the time of the trackpad position (pad_even.h) */
+static uint32_t pending_pad_us;
+static uint32_t next_state_pad_us;
+static volatile uint32_t usb_sof_us; /* the last start of a USB frame */
 static uint8_t state_sequence;
 static atomic_t usb_initialized;
 static atomic_t usb_attached;
@@ -173,6 +178,16 @@ static bool state_ready_locked(void)
 	return pending_state_valid && !(imu_paces_usb() && imu_in_reports() && pending_imu_ts == submitted_imu_ts);
 }
 
+/* when the host takes a report handed over now: at its next frame */
+static uint32_t usb_next_frame_us(void)
+{
+	uint32_t now = (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks());
+	uint32_t sof = usb_sof_us;
+	uint32_t since = now - sof;
+
+	return since < 20000U ? sof + (since / USEC_PER_MSEC + 1U) * USEC_PER_MSEC : now;
+}
+
 static int usb_submit_next_input(void)
 {
 	k_spinlock_key_t key;
@@ -232,6 +247,7 @@ static int usb_submit_next_input(void)
 			submitted_imu_ts = pending_imu_ts;
 			memcpy(&input_transfer, &pending_state, sizeof(input_transfer));
 			input_transfer.data[1] = state_sequence++;
+			olympus_even_body(&input_transfer.data[1], pending_pad_us, usb_next_frame_us());
 			pending_state_valid = false;
 		}
 		input_transfer_dequeue_on_completion = false;
@@ -322,6 +338,7 @@ static int usb_queue_input_report(uint8_t report_id, const uint8_t *data, size_t
 		memcpy(&pending_state, &entry, sizeof(pending_state));
 		pending_state_valid = true;
 		pending_imu_ts = next_state_imu_ts;
+		pending_pad_us = next_state_pad_us;
 		err = 0;
 	}
 	else
@@ -636,6 +653,7 @@ static void usb_output_ready(const struct device *dev, uint16_t len, const uint8
 static void usb_sof(const struct device *dev)
 {
 	ARG_UNUSED(dev);
+	usb_sof_us = (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks());
 	imu_usb_sof();
 }
 
@@ -808,6 +826,7 @@ int transport_usb_send(const struct controller_report *report)
 	triton_state_report_pack_body(body, sizeof(body), input_sequence++, report,
 	                              triton_state_report_timestamp_us());
 	next_state_imu_ts = report->imu_timestamp_us;
+	next_state_pad_us = report->pad_frame_us;
 	err = usb_queue_input_report(ID_TRITON_CONTROLLER_STATE, body, sizeof(body));
 	k_mutex_unlock(&state_send_lock);
 	return err;

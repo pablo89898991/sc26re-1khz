@@ -181,7 +181,7 @@ $("#run").onclick=async()=>{
       for(const [s,h] of Object.entries(backup.slots)){ await profWrite(+s,hex(h)); const back=tohex(await profRead(+s)); if(back!==h) throw new Error(`profile ${+s+1} differs after restoring (the backup file was downloaded)`); }
       if(backup.remap_profile!==null) await cfgSet("remap_profile",backup.remap_profile);
       if(backup.remap_on!==null) await cfgSet("remap_on",backup.remap_on);
-      if(backup.gm_enabled) await cfgSet("gm_enabled",backup.gm_enabled);
+      if(backup.gm_enabled!==null) await cfgSet("gm_enabled",backup.gm_enabled); /* also off: a case may have switched it on */
       log("your profiles and settings are back","ok");
     }catch(e){ log("RESTORE FAILED: "+e.message+" — import the backup file in the remapper","err"); }
   }

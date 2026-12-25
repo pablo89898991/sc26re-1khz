@@ -14,6 +14,7 @@
 #include "lizard.h"
 #include "sdl/controller_constants.h"
 #include "sdl/controller_structs.h"
+#include "olympus.h"
 #include "triton_state_report.h"
 #include "valve_feature.h"
 #include "valve_identity.h"
@@ -1504,6 +1505,8 @@ static void build_input_payload(struct valve_esb_payload *payload, uint8_t repor
 	input_report[0] = report_id;
 	triton_state_report_pack_body(&input_report[1], report_size - 1, sequence, report,
 	                              triton_state_report_timestamp_us());
+	olympus_even_body(&input_report[1], report->pad_frame_us,
+	                  (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()));
 }
 
 int transport_esb_send(const struct controller_report *report)

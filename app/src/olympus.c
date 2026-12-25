@@ -22,6 +22,7 @@
 #include "imu.h"
 #include "olympus.h"
 #include "pad_even.h"
+#include "triton_state_report.h"
 #if CONFIG_IBEX_OLYMPUS_I2C_FREQ_KHZ != 400
 #include <hal/nrf_twim.h>
 #endif
@@ -74,7 +75,6 @@ static bool olympus_report_valid;
 static struct olympus_debug_snapshot olympus_debug;
 static uint32_t olympus_frame_count;
 static int64_t olympus_last_valid_frame_ms;
-static uint32_t olympus_frame_read_us; /* the frame being read */
 static struct k_thread olympus_thread;
 static K_THREAD_STACK_DEFINE(olympus_thread_stack, 2048);
 
@@ -1617,7 +1617,7 @@ static __noinline void olympus_process_sensor_payload(const uint8_t *payload)
 		next.buttons |= BIT(CONTROLLER_BUTTON_RIGHT_GRIP_TOUCH);
 	}
 
-	next.pad_frame_us = left_touched || right_touched ? MAX(olympus_frame_read_us, 1U) : 0U;
+	next.pad_frame_us = left_touched || right_touched ? MAX((uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()), 1U) : 0U;
 	k_mutex_lock(&olympus_report_mutex, K_FOREVER);
 	olympus_report = next;
 	olympus_report_valid = true;
@@ -1850,7 +1850,6 @@ static void olympus_thread_entry(void *unused1, void *unused2, void *unused3)
 		while(gpio_pin_get_dt(&olympus_irq) > 0)
 		{
 			k_mutex_lock(&olympus_io_mutex, K_FOREVER);
-			olympus_frame_read_us = (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks());
 			int err = olympus_read_frame();
 			k_mutex_unlock(&olympus_io_mutex);
 #if CONFIG_IBEX_OLYMPUS_DEBUG_IN_QUAT
@@ -2123,25 +2122,37 @@ bool olympus_even_on(void)
 	       !imu_stock_mode();
 }
 
-/* the trackpad positions as they go to the PC, on every link (pad_even.h) */
-void olympus_even_pads(const struct controller_report *report, int16_t pads[4])
+/* the trackpad positions of a finished pad report (body without the id) as they go to the PC, on every
+ * link (pad_even.h). frame_us: the report's pad_frame_us, at_us: when the PC gets it */
+void olympus_even_body(uint8_t *body, uint32_t frame_us, uint32_t at_us)
 {
 	static struct pad_even even;
 	static struct k_spinlock lock;
+	const uint32_t buttons = sys_get_le32(&body[TRITON_STATE_BUTTONS]);
 	const bool touched[2] = {
-		(report->buttons & BIT(CONTROLLER_BUTTON_LEFT_TOUCHPAD_TOUCH)) != 0U,
-		(report->buttons & BIT(CONTROLLER_BUTTON_RIGHT_TOUCHPAD_TOUCH)) != 0U,
+		(buttons & BIT(CONTROLLER_BUTTON_LEFT_TOUCHPAD_TOUCH)) != 0U,
+		(buttons & BIT(CONTROLLER_BUTTON_RIGHT_TOUCHPAD_TOUCH)) != 0U,
 	};
+	static const uint8_t at[4] = { TRITON_STATE_TOUCHPAD_LEFT_X, TRITON_STATE_TOUCHPAD_LEFT_Y,
+	                               TRITON_STATE_TOUCHPAD_RIGHT_X, TRITON_STATE_TOUCHPAD_RIGHT_Y };
+	int16_t pads[4];
 	k_spinlock_key_t key;
 
 	if(!olympus_even_on())
 	{
 		return;
 	}
+	for(int i = 0; i < 4; ++i)
+	{
+		pads[i] = (int16_t)sys_get_le16(&body[at[i]]);
+	}
 	key = k_spin_lock(&lock);
-	pad_even_step(&even, report->pad_frame_us, (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()),
-	              touched, pads);
+	pad_even_step(&even, frame_us, at_us, touched, pads);
 	k_spin_unlock(&lock, key);
+	for(int i = 0; i < 4; ++i)
+	{
+		sys_put_le16((uint16_t)pads[i], &body[at[i]]);
+	}
 }
 
 void olympus_get_debug_snapshot(struct olympus_debug_snapshot *snapshot)

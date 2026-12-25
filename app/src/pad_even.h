@@ -7,7 +7,10 @@
  * millisecond: 2 or 3 of 4 repeated the old position and the next one jumped. Steam takes the finger's
  * speed from report to report, so its trackball got a random speed when the finger left the pad (seen
  * on v51.24; gone at 250 reports/s). Here each report gets the position on the line between two
- * readings, a fixed 4.5 ms back: longer than the time between two readings, so there is always a line.
+ * readings, a fixed 6 ms back: longer than the time between two readings (3.3 - 4 ms) plus the way of a reading
+ * into a report (up to 1 ms) and to the PC (up to 1 ms), so there is always a line. The time that
+ * counts is when the PC gets the report, not when it was made: two threads make them, sometimes two
+ * at once (measured with a finger, v51.25 test 2).
  * Touches, lifts and clicks are not delayed.
  *
  * Plain C without Zephyr: tools/sim/test_pad_even.c.
@@ -15,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define PAD_EVEN_LAG_US 4500
+#define PAD_EVEN_LAG_US 6000
 #define PAD_EVEN_GAP_US 30000 /* no reading for this long: start anew */
 #define PAD_EVEN_N 4
 
@@ -27,7 +30,8 @@ struct pad_even
 	bool touched[2];
 };
 
-/* v: the position in this report, replaced by the even one. frame_us: when it was read */
+/* v: the position in this report, replaced by the even one. frame_us: when it was read, now_us: when
+ * the PC gets the report */
 static inline void pad_even_step(struct pad_even *s, uint32_t frame_us, uint32_t now_us,
                                  const bool touched[2], int16_t v[4])
 {

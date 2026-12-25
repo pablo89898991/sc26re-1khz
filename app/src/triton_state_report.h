@@ -10,7 +10,6 @@
 #include <zephyr/sys/byteorder.h>
 
 #include "controller.h"
-#include "olympus.h"
 
 enum triton_state_report_body_offset
 {
@@ -58,10 +57,6 @@ static inline void triton_state_report_pack_body(uint8_t *body, size_t body_size
 	uint32_t report_imu_timestamp_us =
 	    report->imu_timestamp_us != 0 ? report->imu_timestamp_us : imu_timestamp_us;
 
-	int16_t pads[4] = { report->touchpad_left_x, report->touchpad_left_y,
-	                    report->touchpad_right_x, report->touchpad_right_y };
-
-	olympus_even_pads(report, pads);
 	memset(body, 0, body_size);
 	body[TRITON_STATE_SEQUENCE] = sequence;
 	sys_put_le32(report->buttons, &body[TRITON_STATE_BUTTONS]);
@@ -71,11 +66,11 @@ static inline void triton_state_report_pack_body(uint8_t *body, size_t body_size
 	sys_put_le16(report->stick_left_y, &body[TRITON_STATE_STICK_LEFT_Y]);
 	sys_put_le16(report->stick_right_x, &body[TRITON_STATE_STICK_RIGHT_X]);
 	sys_put_le16(report->stick_right_y, &body[TRITON_STATE_STICK_RIGHT_Y]);
-	sys_put_le16(pads[0], &body[TRITON_STATE_TOUCHPAD_LEFT_X]);
-	sys_put_le16(pads[1], &body[TRITON_STATE_TOUCHPAD_LEFT_Y]);
+	sys_put_le16(report->touchpad_left_x, &body[TRITON_STATE_TOUCHPAD_LEFT_X]);
+	sys_put_le16(report->touchpad_left_y, &body[TRITON_STATE_TOUCHPAD_LEFT_Y]);
 	sys_put_le16(report->touchpad_left_pressure, &body[TRITON_STATE_TOUCHPAD_LEFT_PRESSURE]);
-	sys_put_le16(pads[2], &body[TRITON_STATE_TOUCHPAD_RIGHT_X]);
-	sys_put_le16(pads[3], &body[TRITON_STATE_TOUCHPAD_RIGHT_Y]);
+	sys_put_le16(report->touchpad_right_x, &body[TRITON_STATE_TOUCHPAD_RIGHT_X]);
+	sys_put_le16(report->touchpad_right_y, &body[TRITON_STATE_TOUCHPAD_RIGHT_Y]);
 	sys_put_le16(report->touchpad_right_pressure, &body[TRITON_STATE_TOUCHPAD_RIGHT_PRESSURE]);
 	sys_put_le32(report_imu_timestamp_us, &body[TRITON_STATE_IMU_TIMESTAMP]);
 	sys_put_le16(report->accel_x, &body[TRITON_STATE_ACCEL_X]);

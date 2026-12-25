@@ -19,6 +19,7 @@
 #include "haptics.h"
 #include "lizard.h"
 #include "sdl/controller_structs.h"
+#include "olympus.h"
 #include "triton_state_report.h"
 #include "valve_feature.h"
 #include "valve_hid_report_map.h"
@@ -2668,6 +2669,7 @@ static void fill_state_report(struct valve_report *state, const struct controlle
 {
 	triton_state_report_pack_body(state->data, state->size, input_sequence++, report,
 	                              triton_state_report_timestamp_us());
+	olympus_even_body(state->data, report->pad_frame_us, (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()));
 }
 
 int transport_ble_send(const struct controller_report *report)

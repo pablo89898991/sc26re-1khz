@@ -349,8 +349,6 @@ void sim_gm_physical(int on) { gm_physical = on; }
 #endif
 
 #include "triton_state_report.h"
-/* spreads real readings over the reports (test_pad_even.c); the simulated pads need none */
-void olympus_even_pads(const struct controller_report *report, int16_t pads[4]) { (void)report; (void)pads; }
 #include "hwtest.h"
 static struct controller_report sim_last_out;
 void sim_step(const uint8_t *in, uint8_t *out, int dt_us)
