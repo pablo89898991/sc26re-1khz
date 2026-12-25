@@ -3,8 +3,8 @@ import ctypes, os, struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RFIELDS = ["buttons", "tl", "tr", "lsx", "lsy", "rsx", "rsy", "lpx", "lpy", "lpp", "rpx", "rpy", "rpp",
-           "ax", "ay", "az", "gx", "gy", "gz", "qw", "qx", "qy", "qz", "ts"]
-RFMT = "<Ihhhhhhhh" + "H" + "hh" + "H" + "hhhhhhhhhh" + "I"
+           "ax", "ay", "az", "gx", "gy", "gz", "qw", "qx", "qy", "qz", "ts", "pf"]
+RFMT = "<Ihhhhhhhh" + "H" + "hh" + "H" + "hhhhhhhhhh" + "II"
 RSIZE = struct.calcsize(RFMT)
 
 BTN = dict(A=0, B=1, X=2, Y=3, QAM=4, R3=5, MENU=6, R4=7, R5=8, RB=9, DDOWN=10, DRIGHT=11, DLEFT=12, DUP=13,
