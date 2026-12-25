@@ -137,11 +137,13 @@ enum ibex_haptics_effect_slot
 
 struct ibex_haptics_channel_state
 {
+	/* small fields together: 32 of these, 12 bytes of padding less each */
 	enum ibex_haptics_effect_kind kind;
+	bool invert;
+	uint16_t carrier_cycles;
 	float gain;
 	uint32_t sample_index;
 	uint32_t total_samples;
-	bool invert;
 	union /* the stock player needs none of our effects' fields */
 	{
 		struct
@@ -166,7 +168,6 @@ struct ibex_haptics_channel_state
 	uint32_t repeat_count;
 	uint32_t random_period_samples;
 	uint32_t random_period_index;
-	uint16_t carrier_cycles;
 	float random_gain;
 	float log_ratio;
 	float phase_scale;
@@ -178,12 +179,12 @@ struct ibex_haptics_channel_state
 	uint8_t pcm_format;
 	uint8_t pcm_sample_bytes;
 	uint8_t pcm_rate_divisor;
+	bool pcm_configured;
 	uint32_t pcm_interp_count;
 	uint32_t pcm_interp_index;
 	uint32_t pcm_start_threshold_bytes;
 	float pcm_current_sample;
 	float pcm_next_sample;
-	bool pcm_configured;
 };
 
 static const struct gpio_dt_spec haptics_enable = GPIO_DT_SPEC_GET(IBEX_HAPTICS_NODE, enable_gpios);
