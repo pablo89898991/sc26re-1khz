@@ -177,10 +177,10 @@
   <div class="panel">
     <h2>Flash firmware (USB cable)</h2>
     <p class="note" style="color:#ffcf6b;font-weight:600">⚠ Close Steam completely before flashing (tray icon → Exit). While Steam is running it talks to the controller at the same time and the flasher will not start.</p>
-    <p class="note">Flashes a <code>.fw</code> file over the cable, like Ibex Web Utilities, but it <b>keeps your settings</b>: before flashing it saves the controller's sc26re storage (pairings, calibrations, Live settings) and writes it back afterwards. Flashing wipes that storage, which is why Steam asked to pair with the Puck again after every update. Close Steam, connect the controller <b>by cable</b> above, pick the file and press Flash. Chrome / Edge / Brave on desktop (WebHID + Web Serial).</p>
+    <p class="note">Flashes a <code>.fw</code> file over the cable, like Ibex Web Utilities. <b>Flashing wipes the controller's sc26re storage</b> (pairings, calibrations, Live settings, remapper profiles), so the new firmware starts clean: pair with the Puck and Bluetooth again afterwards. To carry it all over, tick <b>keep settings</b>: it is saved before flashing and written back afterwards. If something misbehaves after an update with it ticked, flash again without it. Close Steam, connect the controller <b>by cable</b> above, pick the file and press Flash. Chrome / Edge / Brave on desktop (WebHID + Web Serial).</p>
     <div class="bar" style="flex-wrap:wrap;gap:10px">
       <input type="file" id="fwFile" accept=".fw">
-      <label class="note"><input type="checkbox" id="fwKeep" checked> keep settings (backup + restore)</label>
+      <label class="note"><input type="checkbox" id="fwKeep"> keep settings (backup + restore)</label>
       <button class="primary" id="fwFlash">Flash</button>
       <button id="fwPort" style="display:none">Select bootloader port…</button>
     </div>
@@ -192,7 +192,7 @@
     </div>
     <div class="cbar" style="margin-top:10px"><b id="fwBar" style="width:0%"></b></div>
     <p class="note" id="fwStatus"></p>
-    <p class="note">If the controller is still running stock firmware (or sc26re older than v15), there is nothing to save; it flashes anyway. A copy of the saved storage is also downloaded as a file, just in case. If anything goes wrong mid-way the bootloader stays active: run Flash again with the same file (the bootloader port can be selected directly). If the page loses the controller after flashing, press <b>Restore settings</b> (it uses the backup from this session, or pick the downloaded <code>sc26re-settings-backup-….bin</code>); it asks for the controller if needed.</p>
+    <p class="note">If the controller is still running stock firmware (or sc26re older than v15), there is nothing to save; it flashes anyway. With <b>keep settings</b> ticked, a copy of the saved storage is also downloaded as a file, just in case. If anything goes wrong mid-way the bootloader stays active: run Flash again with the same file (the bootloader port can be selected directly). If the page loses the controller after flashing, press <b>Restore settings</b> (it uses the backup from this session, or pick the downloaded <code>sc26re-settings-backup-….bin</code>); it asks for the controller if needed.</p>
   </div>
 
   <div class="panel">
@@ -206,7 +206,7 @@
 
   <div class="panel" id="imuBoot">
     <h2>Gyro on from power-on (for adapters, e.g. Brook)</h2>
-    <p class="note">Valve's firmware remembers the gyro mode Steam set last and starts with the gyro on; adapters such as the Brook Wingman read the gyro but never switch it on. After a flash with “keep settings” unticked that memory is gone and the gyro stays off on the adapter. <b>Turn on</b> stores the gyro mode in the controller (as Valve's firmware does), with the gyro settings Steam uses (the sensor's still threshold 0: with the factory 100 a slow turn is taken for drift and the aim pulls back): it starts with the gyro on from then on, also after power-off. <b>Turn off</b> stores “off” again (the gyro waits for the host); the threshold stays 0.</p>
+    <p class="note">Valve's firmware remembers the gyro mode Steam set last and starts with the gyro on; adapters such as the Brook Wingman read the gyro but never switch it on. After a flash without “keep settings” that memory is gone and the gyro stays off on the adapter. <b>Turn on</b> stores the gyro mode in the controller (as Valve's firmware does), with the gyro settings Steam uses (the sensor's still threshold 0: with the factory 100 a slow turn is taken for drift and the aim pulls back): it starts with the gyro on from then on, also after power-off. <b>Turn off</b> stores “off” again (the gyro waits for the host); the threshold stays 0.</p>
     <div class="row"><button class="primary" id="imuBootOn">Turn on</button><button id="imuBootOff">Turn off</button><span class="note" id="imuBootSt"></span></div>
     <p class="note"><b>Stock IMU</b> runs the motion sensor as Valve's firmware does: gyro and accelerometer at 250 Hz, the controller's orientation at 240 Hz, 250 reports/s, without this firmware's gyro extras (1 kHz reads, filters, dead bands, gyro range, automatic calibration; the gyro mouse does not work). For adapters that pull the aim back or misbehave with the 1 kHz data. Takes effect after the controller is switched off and on again.</p>
     <div class="row"><label><input type="checkbox" id="imuStock"> Stock IMU (as Valve's firmware)</label><span class="note" id="imuStockSt"></span></div>
@@ -878,7 +878,7 @@ $("#fwFlash").onclick=async(ev)=>{
     }
     if(busy===null) busy=foreignRecent(); /* firmware older than v46: only the meter's own evidence */
     if(busy && !force) throw new Error("Steam (or another program) is talking to the controller. Close Steam completely (tray icon → Exit), wait a few seconds and press Flash again.");
-    if(!confirm(`Flash ${f.name} (${(fw.payload.length/1024).toFixed(0)} KB)?\nDon't unplug the controller until it says done.`)) return;
+    if(!confirm(`Flash ${f.name} (${(fw.payload.length/1024).toFixed(0)} KB)?\n${$("#fwKeep").checked?"Your settings are saved first and written back afterwards.":"This erases the controller's settings, calibrations, pairings and remapper profiles. To keep them, cancel and tick “keep settings”."}\nDon't unplug the controller until it says done.`)) return;
     let bk=null;
     if($("#fwKeep").checked){
       fwSay("saving settings…");

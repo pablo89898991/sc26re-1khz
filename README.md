@@ -62,7 +62,7 @@ While Steam is held these buttons never reach the game. At power-on, hold the bu
 ## Download and flash
 
 1. Download **`SC26RE_1k.fw`** from the [latest release](https://github.com/pablo89898991/sc26re-1khz/releases/latest). Every release lists what changed.
-2. Press **Export** for each profile in the [Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html). Then open the [Report Meter](https://pablo89898991.github.io/sc26re-1khz/meter.html) in Chrome or Edge, close Steam, connect the controller with a USB cable, **untick keep settings** and flash the file with its flasher. Afterwards import your profiles again and pair the Puck and Bluetooth hosts again; the release notes list every step.
+2. Press **Export** for each profile in the [Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html). Then open the [Report Meter](https://pablo89898991.github.io/sc26re-1khz/meter.html) in Chrome or Edge, close Steam, connect the controller with a USB cable, leave **keep settings** unticked and flash the file with its flasher. Afterwards import your profiles again and pair the Puck and Bluetooth hosts again; the release notes list every step.
 3. Other flashers, such as the [Ibex Web Utilities](https://opensteamcontroller.github.io/Ibex-Web-Utilities/), erase the custom firmware's storage: settings, calibrations, pairings and remapper profiles. Before using one, press **Export** for each profile in the [Remapper](https://pablo89898991.github.io/sc26re-1khz/remap.html) and **Import** them afterwards. The Ibex Web Utilities also flash Valve's original firmware if you want to go back.
 
 If the controller does not start, put it in Valve's bootloader by hand: hold **View + Menu + A**, then press **Steam** to power it on, and flash again.

@@ -4,6 +4,7 @@ Special thanks to **Rhyn0_Rang3r**, our Discord tester, for making the Linux ver
 
 **New in 1.7.3: the pages as in firmware v51.25**
 - **Stock haptics** (Stock settings): Steam's and games' haptics and rumble exactly as Valve's firmware plays them. STOCK CONTROLLER MODE includes it (needs firmware v51.25).
+- **Report Meter:** "keep settings" is off by default when flashing.
 
 **From 1.7.2: the pages as in firmware v51.23**
 - **Finger haptics** in every remapper trackpad mode except "to Steam": off, weak, medium (default) or strong for each trackpad and profile. Steam layouts bring their trackpad haptic intensity along (needs firmware v51.23).
