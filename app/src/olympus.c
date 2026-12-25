@@ -19,7 +19,9 @@
 #include "analog.h"
 #include "haptics.h"
 #include "ibex_settings_registry.h"
+#include "imu.h"
 #include "olympus.h"
+#include "pad_even.h"
 #if CONFIG_IBEX_OLYMPUS_I2C_FREQ_KHZ != 400
 #include <hal/nrf_twim.h>
 #endif
@@ -72,6 +74,7 @@ static bool olympus_report_valid;
 static struct olympus_debug_snapshot olympus_debug;
 static uint32_t olympus_frame_count;
 static int64_t olympus_last_valid_frame_ms;
+static uint32_t olympus_frame_read_us; /* the frame being read */
 static struct k_thread olympus_thread;
 static K_THREAD_STACK_DEFINE(olympus_thread_stack, 2048);
 
@@ -1614,6 +1617,7 @@ static __noinline void olympus_process_sensor_payload(const uint8_t *payload)
 		next.buttons |= BIT(CONTROLLER_BUTTON_RIGHT_GRIP_TOUCH);
 	}
 
+	next.pad_frame_us = left_touched || right_touched ? MAX(olympus_frame_read_us, 1U) : 0U;
 	k_mutex_lock(&olympus_report_mutex, K_FOREVER);
 	olympus_report = next;
 	olympus_report_valid = true;
@@ -1846,6 +1850,7 @@ static void olympus_thread_entry(void *unused1, void *unused2, void *unused3)
 		while(gpio_pin_get_dt(&olympus_irq) > 0)
 		{
 			k_mutex_lock(&olympus_io_mutex, K_FOREVER);
+			olympus_frame_read_us = (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks());
 			int err = olympus_read_frame();
 			k_mutex_unlock(&olympus_io_mutex);
 #if CONFIG_IBEX_OLYMPUS_DEBUG_IN_QUAT
@@ -2094,6 +2099,7 @@ void olympus_read_report(struct controller_report *report)
 		report->touchpad_right_x = 0;
 		report->touchpad_right_y = 0;
 		report->touchpad_right_pressure = 0;
+		report->pad_frame_us = 0;
 		report->buttons &= ~OLYMPUS_REPORT_BUTTON_MASK;
 		return;
 	}
@@ -2105,8 +2111,37 @@ void olympus_read_report(struct controller_report *report)
 	report->touchpad_right_x = olympus_report.touchpad_right_x;
 	report->touchpad_right_y = olympus_report.touchpad_right_y;
 	report->touchpad_right_pressure = olympus_report.touchpad_right_pressure;
+	report->pad_frame_us = olympus_report.pad_frame_us;
 	report->buttons |= olympus_report.buttons;
 	k_mutex_unlock(&olympus_report_mutex);
+}
+
+/* 250 reports/s (Stock report rate, Stock IMU): one reading per report already, nothing to spread */
+bool olympus_even_on(void)
+{
+	return sc26re_cfg_get(SC26RE_CFG_TP_EVEN) != 0 && sc26re_cfg_get(SC26RE_CFG_RATE_STOCK) != 1 &&
+	       !imu_stock_mode();
+}
+
+/* the trackpad positions as they go to the PC, on every link (pad_even.h) */
+void olympus_even_pads(const struct controller_report *report, int16_t pads[4])
+{
+	static struct pad_even even;
+	static struct k_spinlock lock;
+	const bool touched[2] = {
+		(report->buttons & BIT(CONTROLLER_BUTTON_LEFT_TOUCHPAD_TOUCH)) != 0U,
+		(report->buttons & BIT(CONTROLLER_BUTTON_RIGHT_TOUCHPAD_TOUCH)) != 0U,
+	};
+	k_spinlock_key_t key;
+
+	if(!olympus_even_on())
+	{
+		return;
+	}
+	key = k_spin_lock(&lock);
+	pad_even_step(&even, report->pad_frame_us, (uint32_t)k_ticks_to_us_floor64(k_uptime_ticks()),
+	              touched, pads);
+	k_spin_unlock(&lock, key);
 }
 
 void olympus_get_debug_snapshot(struct olympus_debug_snapshot *snapshot)

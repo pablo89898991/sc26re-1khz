@@ -5,6 +5,7 @@ A=$(gcc -print-file-name=libasan.so)
 U=${VDF_DIR:-/mnt/user-data/uploads}
 run() { name=$1; shift; out=$("$@" 2>&1 | grep -v "agent-proxy\|connect_rejected\|googleapis\|Allowed domains\|For details" | tail -1); echo "$name: $out"; }
 ( run test_imu_raw sh -c 'gcc -O2 -Wall -Wextra -Werror -I../../app/src -o /tmp/test_imu_raw test_imu_raw.c -lm && /tmp/test_imu_raw'
+  run test_pad_even sh -c 'gcc -Wall -I../../app/src -o /tmp/test_pad_even test_pad_even.c -lm && /tmp/test_pad_even'
   run test_dock_charge sh -c 'gcc -Wall -Iinc -I../../app/src -include zephyr/kernel.h -o /tmp/test_dock_charge test_dock_charge.c && /tmp/test_dock_charge'
   for t in test_remap test_remap2 test_xinput test_v7 test_vdf test_vdf_games test_vdf_modes test_user_profiles test_audit test_hwtest_end test_ring_first test_menu test_diag test_haptics test_padmove test_linkdrop; do run $t timeout 1500 python3 $t.py; done
   run prop timeout 900 python3 prop.py $1 $(( $1 + 30 )); run prop2 timeout 900 python3 prop2.py $1 $(( $1 + 60 )) ) > /tmp/b_units.log 2>&1 &

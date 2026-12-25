@@ -22,6 +22,7 @@
 #include "hwtest.h"
 #include "stick_test.h"
 #include "lizard.h"
+#include "olympus.h"
 #include "power.h"
 #include "puck_interface.h"
 #include "sc26re_cfg.h"
@@ -986,7 +987,9 @@ int main(void)
 			HWT_SEG(HWT_SEG_POST);
 		}
 		bool changed = first || memcmp(&current, &previous, sizeof(current)) != 0 ||
-		               transport_ble_input_held();
+		               transport_ble_input_held() ||
+		               /* a moving finger: each report has its own position (pad_even.h) */
+		               (current.pad_frame_us != 0U && olympus_even_on());
 		bool refresh_due = k_uptime_get() - last_input_sent >= INPUT_REFRESH_MS;
 		/* OFW uses each full-state ESB report as the container boundary for lizard
 		 * reports produced by the preceding input sample. */

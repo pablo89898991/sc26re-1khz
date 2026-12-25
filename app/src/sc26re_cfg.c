@@ -137,6 +137,7 @@ static const struct cfg_desc descs[SC26RE_CFG_COUNT] = {
 	[SC26RE_CFG_PCLICK_STOCK] = { "pclick_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_RATE_STOCK] = { "rate_stock", 0, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_DOCK_CHARGE] = { "dock_charge", 0, 0, 1, NO_REGISTRY, 1 },
+	[SC26RE_CFG_TP_EVEN] = { "tp_even", 1, 0, 1, NO_REGISTRY, 1 },
 	[SC26RE_CFG_HAPTIC_STOCK] = { "haptic_stock", 0, 0, 1, NO_REGISTRY, 1 },
 };
 

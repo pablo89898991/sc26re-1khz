@@ -67,6 +67,7 @@ struct controller_report
 	int16_t gyro_quat_y;
 	int16_t gyro_quat_z;
 	uint32_t imu_timestamp_us;
+	uint32_t pad_frame_us; /* when the trackpad position was read; 0 = no finger (not sent) */
 } __packed;
 
 enum controller_charge_state

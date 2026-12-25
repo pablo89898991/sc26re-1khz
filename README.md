@@ -15,6 +15,7 @@ This is a fork of [mwdmwd/sc26re](https://github.com/mwdmwd/sc26re), the open-so
 - **Gyro mouse and pad together over the Puck:** the gyro mouse goes first at its Mouse rate (up to 500), and the pad state fills the gaps, up to 250 times a second, without the Puck dropping a mouse report (v51.21+).
 - **Gyro at 1000 Hz** (accelerometer 500 Hz), with fresh motion data in almost every report.
 - **Trackpads polled every 1 ms** instead of every 4 ms (about 300 frames per second while touched, up from 250).
+- **Even trackpad movement** (v51.25+): Steam gets the finger's movement spread evenly over the 1000 reports per second, so its trackball keeps the right speed when you let go. Costs 4.5 ms on trackpad movement in Steam only; it can be switched off.
 
 **A remapper inside the controller**
 - Four profiles stored in the controller. Every input can become keyboard keys, mouse buttons and movement, or Steam / Xbox pad buttons: back buttons, stick touch, grip touch, trackpads, triggers (soft and full pull), the gyro and the accelerometer.
