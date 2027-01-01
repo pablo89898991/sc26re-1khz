@@ -616,9 +616,12 @@ static uint8_t haptics_command_channels(uint8_t side)
 static atomic_t trackpad_touched[2];
 #endif
 #if CONFIG_IBEX_HAPTICS_TRIGGERS_ON_GRIPS
-/* A trigger counts as "in use" while pulled past ~3% and for a short time after release. */
-#define TRIGGER_HAPTIC_ACTIVE_LEVEL (INT16_MAX / 32)
-#define TRIGGER_HAPTIC_HOLD_MS 150
+/* A trigger counts as "in use" while it moves (by 2 % of its travel) and for a short time after: Steam
+ * sends its haptics when it crosses a point, pulling or letting go. Held still it does not (v51.26):
+ * every other haptic Steam sends to that side, such as a stick's, went to the grip with the trigger
+ * boost for as long as the trigger was held. */
+#define TRIGGER_HAPTIC_MOVE (INT16_MAX / 50)
+#define TRIGGER_HAPTIC_HOLD_MS 200
 static atomic_t trigger_haptic_until_ms[2];
 #endif
 
@@ -683,14 +686,16 @@ void haptics_trigger_update(int16_t left, int16_t right)
 	}
 #if CONFIG_IBEX_HAPTICS_TRIGGERS_ON_GRIPS
 	int32_t now = (int32_t)k_uptime_get_32();
+	static int16_t at[2]; /* where it was at its last movement */
+	const int16_t pos[2] = { left, right };
 
-	if(left > TRIGGER_HAPTIC_ACTIVE_LEVEL)
+	for(int i = 0; i < 2; ++i)
 	{
-		atomic_set(&trigger_haptic_until_ms[0], now + TRIGGER_HAPTIC_HOLD_MS);
-	}
-	if(right > TRIGGER_HAPTIC_ACTIVE_LEVEL)
-	{
-		atomic_set(&trigger_haptic_until_ms[1], now + TRIGGER_HAPTIC_HOLD_MS);
+		if(abs((int32_t)pos[i] - at[i]) >= TRIGGER_HAPTIC_MOVE)
+		{
+			at[i] = pos[i];
+			atomic_set(&trigger_haptic_until_ms[i], now + TRIGGER_HAPTIC_HOLD_MS);
+		}
 	}
 #else
 	ARG_UNUSED(left);
@@ -765,7 +770,7 @@ static uint8_t haptics_redirect_channels(uint8_t channels, bool trigger_pulse, b
 	split_both_pending = false;
 #if CONFIG_IBEX_HAPTICS_TRIGGERS_ON_GRIPS
 	/* trig_haptic (v51.4): Steam's trigger haptics (pulses aimed at a trackpad while its trigger
-	 * is pulled) on 0 the grips, 1 the trackpads (Valve's firmware), 2 both; whatever the grips
+	 * moves) on 0 the grips, 1 the trackpads (Valve's firmware), 2 both; whatever the grips
 	 * or the trackpads are touched */
 	if(trigger_pulse)
 	{
@@ -1851,7 +1856,7 @@ static int haptic_command_route(uint8_t side, bool gyro_tick)
 			return -1;
 		}
 	}
-	/* v51.4 test 7: a command aimed at a trackpad while its trigger is pulled counts as a
+	/* v51.4 test 7: a command aimed at a trackpad while its trigger moves counts as a
 	 * trigger haptic too (Steam sends trigger feedback as commands, not only as pulses) */
 	return haptics_redirect_channels(channels, !gyro_tick, gyro_tick);
 }

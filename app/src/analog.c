@@ -1731,7 +1731,11 @@ int analog_read_report(struct controller_report *report)
 		}
 		report->trigger_left = out_v[0];
 		report->trigger_right = out_v[1];
-		haptics_trigger_update(report->trigger_left, report->trigger_right);
+		/* the haptics need 0 .. 100 % of travel: in Steam's raw modes the report has millivolts or
+		 * counts, where a released trigger is not 0 and a full pull is under 1000 away (v51.26) */
+		haptics_trigger_update(
+		    trigger_to_report(averaged[ANALOG_TRIGGER_LEFT], &calibration.trigger_left),
+		    trigger_to_report(averaged[ANALOG_TRIGGER_RIGHT], &calibration.trigger_right));
 		atomic_set(&triggers_active, tmode == 0 && (report->trigger_left > INT16_MAX / 20 ||
 		                                            report->trigger_right > INT16_MAX / 20));
 		if(click[0])
